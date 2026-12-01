@@ -692,7 +692,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 26Nov-a</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 1Dec-a</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -1745,10 +1745,18 @@ async function catchUpAllInvoices(){
 // single-letter initial (used on the register when two children share a first name) is
 // stripped so the filename matches the real workbook.
 function invoiceFileName(child){
-  if (child.invoiceFile && child.invoiceFile.trim()) return child.invoiceFile.trim();
-  const firstName = (child.name||'').replace(/\s+[A-Z]\.?$/,'').trim();
-  const fullName = child.surname ? `${firstName} ${child.surname}` : firstName;
-  return `${fullName} - Invoice - 2026-2027.xlsx`;
+  let name;
+  if (child.invoiceFile && child.invoiceFile.trim()) {
+    name = child.invoiceFile.trim();
+  } else {
+    const firstName = (child.name||'').replace(/\s+[A-Z]\.?$/,'').trim();
+    const fullName = child.surname ? `${firstName} ${child.surname}` : firstName;
+    name = `${fullName} - Invoice - 2026-2027`;
+  }
+  // Windows and OneDrive hide file extensions, so a custom name is often typed
+  // without ".xlsx". Add it if missing so it still matches the real workbook.
+  if (!/\.(xlsx|xlsm|xls)$/i.test(name)) name += '.xlsx';
+  return name;
 }
 
 async function writeToExcel(child, date, att) {
