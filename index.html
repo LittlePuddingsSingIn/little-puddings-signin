@@ -356,6 +356,7 @@
   .fd-sec{font-family:'Playfair Display',serif;color:var(--forest);font-size:15px;margin:16px 0 6px}
   .fd-kv{display:grid;grid-template-columns:170px 1fr;gap:4px 12px;font-size:13px;color:var(--forest)}
   .fd-kv div:nth-child(odd){color:var(--bark);font-weight:700}
+  .hs-door{flex:1;min-width:150px;padding:12px 14px;border-radius:12px;border:1px solid rgba(201,168,76,0.45);background:rgba(255,255,255,0.07);color:#fff;font-weight:700;font-size:13px;cursor:pointer}
   .fd-text{font-size:13px;color:#333;white-space:pre-wrap;background:#fff;border-radius:10px;padding:9px 11px}
   #catchupStatus:empty{display:none}
 </style>
@@ -425,6 +426,8 @@
     <button class="tab mgr-only" onclick="setTab('reports')"  style="display:none">Reports</button>
     <button class="tab mgr-only" onclick="setTab('settings')" style="display:none">Settings</button>
     <button class="tab mgr-only dep-ok" onclick="setTab('fire')" style="display:none">Fire Safety</button>
+    <button class="tab mgr-only dep-ok" onclick="setTab('sfbb')" style="display:none">Food Safety</button>
+    <button class="tab mgr-only dep-ok" onclick="setTab('ra')" style="display:none">Risk Assessments</button>
   </div>
 
   <!-- CHILDREN -->
@@ -435,6 +438,7 @@
     <div class="sec-head"><div class="sec-label">Staff</div><div class="sec-line"></div></div>
     <div class="sec-sub">Tap your name · PIN required</div>
     <div id="fireStaffPrompts"></div>
+    <div id="hsStaffBar"></div>
     <div class="staff-list" id="staffList"></div>
   </div>
 
@@ -598,6 +602,8 @@
   </div>
 
   <div id="panel-fire" style="display:none"><div id="fireTabBody"></div></div>
+  <div id="panel-sfbb" style="display:none"><div id="sfbbTabBody"></div></div>
+  <div id="panel-ra" style="display:none"><div id="raTabBody"></div></div>
 
   <div id="panel-reports" style="display:none">
     <div class="sec-head"><div class="sec-label">Reports & Registers</div><div class="sec-line"></div></div>
@@ -692,7 +698,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 1Dec-a</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 7Dec-a</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -762,6 +768,8 @@
 </div>
 <div class="overlay" id="fireCheckOv"><div class="fire-modal" id="fireCheckBody" style="max-width:520px"></div></div>
 <div class="overlay" id="fireDetailOv"><div class="fire-modal" id="fireDetailBody"></div></div>
+<input type="file" id="raImportFile" accept=".json,application/json" style="display:none" onchange="raImportFile(this)">
+<div class="overlay" id="hsOv" style="z-index:310"><div class="fire-modal" id="hsBody"></div></div>
 
 <div class="overlay" id="pinOv">
   <div class="pin-modal" id="pinModal">
@@ -1353,6 +1361,7 @@ async function syncWithOneDrive() {
         });
       }
       fireMergeRemote(remoteData);
+      hsMergeRemote(remoteData);
       // For children & staff — only use remote if remote version is same or newer
       const remoteVersion = remoteData.dataVersion || 1;
       const remoteHasNewerData = remoteVersion >= DATA_VERSION;
@@ -1380,7 +1389,7 @@ async function syncWithOneDrive() {
     const payload = JSON.stringify({
       dataVersion: DATA_VERSION,
       CHILDREN, STAFF, attendance, staffLog, eventLog, overrides, absences,
-      collectedFromSchool, droppedOffAtSchool, visitors, soleCharge, staffOverrides, overtime, authorised, archivedState, carriedOver, pinCustomised, termDates, timesheet, managerPin, deputyPin, fireDrills, fireChecks, fireSettings, lastUpdated: new Date().toISOString()
+      collectedFromSchool, droppedOffAtSchool, visitors, soleCharge, staffOverrides, overtime, authorised, archivedState, carriedOver, pinCustomised, termDates, timesheet, managerPin, deputyPin, fireDrills, fireChecks, fireSettings, sfbb, riskAssessments, lastUpdated: new Date().toISOString()
     });
     
     const uploadUrl = `https://graph.microsoft.com/v1.0/me/drive/root:/${SYNC_FOLDER}/${encodeURIComponent(SYNC_FILE)}:/content`;
@@ -1433,7 +1442,7 @@ function saveLocal(){
       dataVersion: DATA_VERSION,
       CHILDREN, STAFF, attendance, staffLog, eventLog, overrides, absences,
       collectedFromSchool, droppedOffAtSchool, visitors, soleCharge, staffOverrides, overtime, authorised, archivedState, carriedOver, pinCustomised, termDates, timesheet, managerPin, deputyPin,
-      fireDrills, fireChecks, fireSettings,
+      fireDrills, fireChecks, fireSettings, sfbb, riskAssessments,
       pendingSync: dataDirty, savedAt: new Date().toISOString()
     }));
   } catch(e){ console.warn('On-device save failed (storage full/unavailable):', e); }
@@ -1465,6 +1474,7 @@ function loadLocal(){
     applyArchivedState();
     if(d.timesheet) timesheet = d.timesheet;
     fireLoadSaved(d);
+    hsLoadSaved(d);
     if(d.dataVersion === DATA_VERSION){
       if(d.CHILDREN && d.CHILDREN.length) CHILDREN = d.CHILDREN;
       if(d.STAFF && d.STAFF.length && d.STAFF[0].hourlyRate !== undefined) STAFF = d.STAFF;
@@ -1498,7 +1508,7 @@ function collectAllState(){
     collectedFromSchool, droppedOffAtSchool, visitors, soleCharge, staffOverrides,
     overtime, authorised, archivedState, carriedOver, pinCustomised, termDates, timesheet,
     managerPin, deputyPin,
-    fireDrills, fireChecks, fireSettings,
+    fireDrills, fireChecks, fireSettings, sfbb, riskAssessments,
     exportedAt: new Date().toISOString()
   };
 }
@@ -1579,6 +1589,7 @@ function applyRestoredState(d){
     if(Array.isArray(d.termDates)) termDates = d.termDates;
     if(d.timesheet)             timesheet = d.timesheet;
     fireLoadSaved(d);
+    hsLoadSaved(d);
     applyArchivedState();
     // Persist the restored state on the device, then push to OneDrive if connected.
     dataDirty = true;
@@ -2630,6 +2641,840 @@ function fireLoadSaved(d){
   if(d.fireSettings) fireSettings=Object.assign({at:0,address:'',assembly:'',plan:{}}, d.fireSettings);
 }
 
+
+// ════════════════════════════════════════════════
+// FOOD SAFETY (SFBB) and RISK ASSESSMENTS (v8)
+// Same pattern as Fire Safety: staff sign with their name and own sign-in PIN,
+// apprentice entries wait for approval, approved/recorded entries are locked
+// (follow-up comments only). Nothing personal lives in this code: safe methods,
+// suppliers, risk assessments and milk records all come from the private data.
+// Each record carries .at so the newest copy wins when devices sync.
+// ════════════════════════════════════════════════
+let sfbb = { methods:{}, certs:{}, suppliers:{}, problems:{}, deliveries:{}, reviews:{}, milk:{}, settings:{at:0} };
+let riskAssessments = {}; // [id] = RA (see raSave)
+
+const SFBB_SECTIONS = ['Cross-contamination','Cleaning','Chilling','Cooking','Babies and young children','Management'];
+const SFBB_SEED = [
+  ['Cross-contamination','Personal hygiene'],
+  ['Cross-contamination','Clear and clean as you go'],
+  ['Cross-contamination','Food allergies and special diets'],
+  ['Cross-contamination','Keeping raw and ready-to-eat food apart'],
+  ['Cross-contamination','Physical and chemical contamination'],
+  ['Cross-contamination','Pest control'],
+  ['Cleaning','Handwashing'],
+  ['Cleaning','Cleaning schedule and products'],
+  ['Chilling','Chilled storage and use-by dates'],
+  ['Chilling','Freezing and defrosting'],
+  ['Chilling','Cooling cooked food'],
+  ['Cooking','Cooking safely'],
+  ['Cooking','Reheating'],
+  ['Babies and young children','Making up formula feeds'],
+  ['Babies and young children','Expressed breast milk'],
+  ['Babies and young children','Moving on to cow’s milk'],
+  ['Management','Deliveries and putting shopping away'],
+  ['Management','When something goes wrong'],
+];
+const SFBB_PROBLEM_TYPES = ['Fridge fault','Freezer left open or fault','Food discarded','Delivery problem','Out of date food found','Allergy or special diet near miss','Pest sighting','Cooker or equipment fault','Other'];
+const SFBB_REVIEW_QS = [
+  ['problems','Have there been any food safety problems in the last four weeks?'],
+  ['suppliers','Any new suppliers, foods or recipes, or changes to the menu?'],
+  ['allergies','Any new allergies or special diets among the children?'],
+  ['equipment','Any changes to equipment (fridge, freezer, cooker)?'],
+  ['staff','Any new staff, or anyone who needs training?'],
+  ['methods','Do our safe methods still match what we actually do?'],
+  ['cleaning','Is the cleaning routine working?'],
+];
+const SFBB_REVIEW_DAYS = 28;
+const MILK_TYPES = ['Breast milk (expressed)','First infant formula','Other formula (follow-on, comfort, specialist)','Whole cow’s milk','Plant-based or other milk','Water only at the setting'];
+const RA_RISK = ['Low','Medium','High'];
+
+function hsId(p){ return p+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function hsTouch(coll, rec){ rec.at = Date.now(); sfbb[coll][rec.id] = rec; markDirty(); }
+function hsList(coll){ return Object.values(sfbb[coll]||{}).filter(r=>r && !r.deleted); }
+function hsStaffName(id){ const s=STAFF.find(x=>x.id===id); return s?s.name:''; }
+function hsWho(){ return managerMode?'Manager':(deputyMode?'Deputy':''); }
+function hsDateStr(ms){ const d=new Date(ms); return fmtUK(d)+' '+ts(d); }
+function hsDKNice(k){ return k?fmtUK(parseDInput(k)):''; }
+function hsAddDays(k,n){ const d=parseDInput(k); d.setDate(d.getDate()+n); return dk(d); }
+function hsAddMonths(k,n){ const d=parseDInput(k); d.setMonth(d.getMonth()+n); return dk(d); }
+function hsTA(id,label,hint,val){ return `<label class="af-label">${label}</label>${hint?`<div style="font-size:11px;color:var(--bark);margin:-2px 0 4px">${hint}</div>`:''}<textarea class="af-input" id="${id}">${fEsc(val||'')}</textarea>`; }
+function hsVal(id){ const el=document.getElementById(id); return el?(el.type==='checkbox'?el.checked:el.value.trim()):''; }
+function hsActiveStaff(){ return STAFF.filter(s=>!s.archived && !(s.endDate && s.endDate<dk(today0()))); }
+function hsIsApprentice(staffId){ const s=STAFF.find(x=>x.id===staffId); return !!(s && (s.isApprentice || /apprentice/i.test(s.role||''))); }
+function hsBadge(st){
+  if(st==='approved') return '<span class="fire-badge fb-ok">Approved</span>';
+  if(st==='recorded') return '<span class="fire-badge fb-ok">Recorded</span>';
+  if(st==='submitted') return '<span class="fire-badge fb-sub">Awaiting approval</span>';
+  return '';
+}
+
+// Seed the safe method headings once (no wording of how you do it: that is yours to write).
+function sfbbEnsureSeed(){
+  if(sfbb.settings.seeded) return;
+  SFBB_SEED.forEach(([section,title],i)=>{
+    const id='sm_seed'+i;
+    if(!sfbb.methods[id]) sfbb.methods[id]={id, section, title, ours:'', version:0, signs:{}, reviewed:'', order:i, at:Date.now()};
+  });
+  sfbb.settings.seeded = true;
+  if(!sfbb.settings.startedOn) sfbb.settings.startedOn = dk(today0());
+  sfbb.settings.at = Date.now(); markDirty();
+}
+
+// ── read and sign (safe methods and risk assessments) ──
+function hsDocsToSign(){
+  const docs = [];
+  hsList('methods').filter(m=>m.ours && m.version>0).forEach(m=>docs.push({kind:'method', id:m.id, title:m.title, sub:m.section, v:m.version, signs:m.signs||{}}));
+  Object.values(riskAssessments).filter(r=>r && !r.deleted && r.version>0).forEach(r=>docs.push({kind:'ra', id:r.id, title:r.title, sub:'Risk assessment'+(r.mode==='word'?' (Word document)':''), v:r.version, signs:r.signs||{}}));
+  return docs;
+}
+function hsUnreadFor(staffId){ return hsDocsToSign().filter(d=>!(d.signs[staffId] && d.signs[staffId].v>=d.v)); }
+function hsAnyUnread(){ return hsActiveStaff().some(s=>hsUnreadFor(s.id).length); }
+let hsReader = null;
+function hsOpenReadSign(){
+  fireAskSign('Read and sign', 'Choose your name and enter your own sign-in PIN to see what you need to read.', id=>{ hsReader=id; hsRenderReadList(); fireOpenOv('hsOv'); });
+}
+function hsRenderReadList(){
+  const list = hsUnreadFor(hsReader);
+  document.getElementById('hsBody').innerHTML = `
+    <h2>Read and sign</h2>
+    <div class="fm-sub">${fEsc(hsStaffName(hsReader))}: ${list.length?'these are new or have changed since you last signed them.':'you are up to date. Thank you.'}</div>
+    ${list.map(d=>`<div class="fire-check" onclick="hsOpenDoc('${d.kind}','${d.id}')" style="justify-content:space-between"><span>${fEsc(d.title)}<br><span style="font-size:11px;color:var(--bark);font-weight:400">${fEsc(d.sub)}</span></span><span style="font-size:12px">Read ›</span></div>`).join('')}
+    <button class="fire-big fire-cx" style="margin-top:10px" onclick="hsReader=null;fireCloseOv('hsOv');renderAll()">Done</button>`;
+}
+function hsOpenDoc(kind,id){
+  const body = document.getElementById('hsBody');
+  if(kind==='method'){
+    const m = sfbb.methods[id]; if(!m) return;
+    body.innerHTML = `<h2>${fEsc(m.title)}</h2><div class="fm-sub">${fEsc(m.section)} · our safe method</div>
+      <div class="fd-text" style="font-size:14px;line-height:1.55">${fEsc(m.ours)}</div>
+      <button class="fire-big fire-go" style="margin-top:16px" onclick="hsSignDoc('method','${id}')">I have read this and work this way</button>
+      <button class="fire-big fire-cx" onclick="hsRenderReadList()">Back</button>`;
+  } else {
+    const r = riskAssessments[id]; if(!r) return;
+    body.innerHTML = `<h2>${fEsc(r.title)}</h2><div class="fm-sub">Risk assessment${r.area?' · '+fEsc(r.area):''} · reviewed ${hsDKNice(r.lastReviewed)||'not yet'}</div>
+      ${r.mode==='word'
+        ? `<div class="fd-text">This risk assessment is kept as a Word document${r.wordFile?': <b>'+fEsc(r.wordFile)+'</b>':''}. Read the current printed or OneDrive copy, then sign here.</div>`
+        : raRowsHTML(r, true)}
+      ${r.notes?`<div class="fd-sec">Notes</div><div class="fd-text">${fEsc(r.notes)}</div>`:''}
+      <button class="fire-big fire-go" style="margin-top:16px" onclick="hsSignDoc('ra','${id}')">I have read this and work this way</button>
+      <button class="fire-big fire-cx" onclick="hsRenderReadList()">Back</button>`;
+  }
+}
+function hsSignDoc(kind,id){
+  if(!hsReader) return;
+  const rec = kind==='method' ? sfbb.methods[id] : riskAssessments[id]; if(!rec) return;
+  rec.signs = rec.signs||{}; rec.signs[hsReader] = {v:rec.version, at:Date.now()};
+  if(kind==='method') hsTouch('methods',rec); else raTouch(rec);
+  showFlash('✓ Signed'); hsRenderReadList();
+}
+
+// ── door prompts on the Staff tab (no names shown) ──
+function sfbbReviewLast(){ return hsList('reviews').sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0]; }
+function sfbbReviewDueOn(){
+  const last = sfbbReviewLast();
+  if(last) return hsAddDays(last.date, SFBB_REVIEW_DAYS);
+  return sfbb.settings.startedOn ? hsAddDays(sfbb.settings.startedOn, SFBB_REVIEW_DAYS) : null;
+}
+function renderHsStaffBar(){
+  const box = document.getElementById('hsStaffBar'); if(!box) return;
+  const cards = [];
+  const due = sfbbReviewDueOn(), dow = new Date().getDay();
+  if(due && due<=dk(today0()) && dow>=1 && dow<=5) cards.push(`<div class="fire-card"><span>The <b>4-weekly food safety review</b> is due.</span><button onclick="sfbbOpenReview()">Do review</button></div>`);
+  if(hsAnyUnread()) cards.push(`<div class="fire-card"><span>Safe methods or risk assessments are waiting to be <b>read and signed</b>.</span><button onclick="hsOpenReadSign()">Read and sign</button></div>`);
+  box.innerHTML = cards.join('') + `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <button class="hs-door" onclick="sfbbOpenProblem()">⚠ Food safety problem</button>
+      <button class="hs-door" onclick="sfbbOpenDelivery()">🛒 Shopping put away</button>
+      <button class="hs-door" onclick="hsOpenReadSign()">📖 Read and sign</button>
+    </div>`;
+}
+
+// ── food safety problems (fridge failed, freezer left open, food thrown away) ──
+function sfbbOpenProblem(){
+  const now = new Date();
+  document.getElementById('hsBody').innerHTML = `
+    <h2>Food safety problem</h2>
+    <div class="fm-sub">For anything that went wrong: a fridge or freezer problem, food thrown away, a delivery problem, an allergy near miss.</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div><label class="af-label">Date</label><input class="af-input" type="date" id="spDate" value="${dk(now)}"></div>
+      <div><label class="af-label">Time noticed</label><input class="af-input" type="time" id="spTime" value="${ts(now)}"></div>
+    </div>
+    <label class="af-label">What kind of problem</label>
+    <select class="af-select" id="spType"><option value="">Choose</option>${SFBB_PROBLEM_TYPES.map(t=>`<option>${fEsc(t)}</option>`).join('')}</select>
+    ${hsTA('spWhat','What happened','',"")}
+    ${hsTA('spDid','What you did straight away','For example: moved food to the other fridge, checked temperatures, told the manager','')}
+    ${hsTA('spFood','Food thrown away','What and roughly how much. Write "None" if nothing.','')}
+    ${hsTA('spStop','What will stop it happening again','Leave blank if you are not sure; the manager can add this.','')}
+    <button class="fire-big fire-go" style="margin-top:16px" onclick="sfbbSaveProblem()">Sign and save</button>
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Cancel</button>`;
+  fireOpenOv('hsOv');
+}
+function sfbbSaveProblem(){
+  const f = {date:hsVal('spDate'), time:hsVal('spTime'), type:hsVal('spType'), what:hsVal('spWhat'), did:hsVal('spDid'), food:hsVal('spFood'), stop:hsVal('spStop')};
+  const miss=[]; if(!f.date) miss.push('the date'); if(!f.type) miss.push('what kind of problem'); if(!f.what) miss.push('what happened'); if(!f.did) miss.push('what you did'); if(!f.food) miss.push('food thrown away (or "None")');
+  if(miss.length){ alert('Please add '+miss.join(', ')+'.'); return; }
+  fireAskSign('Sign this record','Choose your name and enter your own sign-in PIN.', staffId=>{
+    const rec = Object.assign({id:hsId('fp'), by:staffId, byName:hsStaffName(staffId), signedAt:Date.now(), comments:[]}, f);
+    rec.status = hsIsApprentice(staffId) ? 'submitted' : 'recorded';
+    hsTouch('problems', rec); fireCloseOv('hsOv'); renderAll();
+    showFlash(rec.status==='submitted'?'✓ Saved and sent for approval':'✓ Problem recorded');
+  });
+}
+
+// ── shopping put away (Asda delivery date checks) ──
+function sfbbOpenDelivery(){
+  const sups = hsList('suppliers').sort((a,b)=>a.name.localeCompare(b.name));
+  document.getElementById('hsBody').innerHTML = `
+    <h2>Shopping put away</h2>
+    <div class="fm-sub">${fmtUK(new Date())}. Tick each check as you put the delivery away.</div>
+    <label class="af-label">From</label>
+    <select class="af-select" id="sdSup">${sups.length?sups.map(s=>`<option value="${fEsc(s.id)}">${fEsc(s.name)}</option>`).join(''):'<option value="">Delivery</option>'}<option value="other">Somewhere else</option></select>
+    <label class="fire-check" style="margin-top:12px"><input type="checkbox" id="sdDates"> Use-by and best-before dates checked</label>
+    <label class="fire-check"><input type="checkbox" id="sdCold"> Chilled and frozen food put away first, straight away</label>
+    <label class="fire-check"><input type="checkbox" id="sdPack"> Packaging undamaged</label>
+    <label class="fire-check"><input type="checkbox" id="sdRot"> Older food moved to the front</label>
+    ${hsTA('sdIssue','Anything rejected, returned or short-dated','Leave blank if everything was fine','')}
+    <button class="fire-big fire-go" style="margin-top:16px" onclick="sfbbSaveDelivery()">Sign and save</button>
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Cancel</button>`;
+  fireOpenOv('hsOv');
+}
+function sfbbSaveDelivery(){
+  const supId = hsVal('sdSup'), sup = sfbb.suppliers[supId];
+  const f = {date:dk(new Date()), time:ts(new Date()), supplier: sup?sup.name:(supId==='other'?'Other':'Delivery'),
+    checks:{dates:hsVal('sdDates'), cold:hsVal('sdCold'), pack:hsVal('sdPack'), rot:hsVal('sdRot')}, issue:hsVal('sdIssue')};
+  const allOk = Object.values(f.checks).every(Boolean);
+  if(!allOk && !f.issue){ alert('Some checks are not ticked. Please say what was not right in the box at the bottom.'); return; }
+  fireAskSign('Sign the delivery check','Choose your name and enter your own sign-in PIN.', staffId=>{
+    hsTouch('deliveries', Object.assign({id:hsId('dl'), by:staffId, byName:hsStaffName(staffId)}, f));
+    fireCloseOv('hsOv'); renderAll(); showFlash('✓ Delivery check saved');
+  });
+}
+
+// ── 4-weekly review ──
+function sfbbOpenReview(){
+  const last = sfbbReviewLast(), from = last ? last.date : (sfbb.settings.startedOn||hsAddDays(dk(today0()),-SFBB_REVIEW_DAYS));
+  const probs = hsList('problems').filter(p=>p.date>=from);
+  const dels = hsList('deliveries').filter(p=>p.date>=from);
+  const unread = hsActiveStaff().filter(s=>hsUnreadFor(s.id).length).length;
+  document.getElementById('hsBody').innerHTML = `
+    <h2>4-weekly food safety review</h2>
+    <div class="fm-sub">Covers ${hsDKNice(from)} to today. Since then: ${probs.length} problem${probs.length!==1?'s':''} logged, ${dels.length} deliver${dels.length!==1?'ies':'y'} checked, ${unread} staff with safe methods still to read.</div>
+    ${probs.length?`<div class="fd-text" style="margin-bottom:10px">${probs.map(p=>fEsc(hsDKNice(p.date)+': '+p.type+'. '+p.what)).join('<br>')}</div>`:''}
+    ${SFBB_REVIEW_QS.map(([k,q])=>`
+      <div style="background:#fff;border-radius:11px;padding:10px 12px;margin-bottom:8px">
+        <div style="font-size:13px;font-weight:700;color:var(--forest);margin-bottom:6px">${fEsc(q)}</div>
+        <label style="margin-right:14px;font-size:13px"><input type="radio" name="srq_${k}" value="Yes"> Yes</label>
+        <label style="font-size:13px"><input type="radio" name="srq_${k}" value="No"> No</label>
+        <input class="af-input" id="srn_${k}" placeholder="Details, if any" style="margin-top:6px">
+      </div>`).join('')}
+    ${hsTA('srActions','Changes we will make','Write "None" if nothing needs to change.','')}
+    <button class="fire-big fire-go" style="margin-top:16px" onclick="sfbbSaveReview('${from}')">Sign the review</button>
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Cancel</button>`;
+  fireOpenOv('hsOv');
+}
+function sfbbSaveReview(from){
+  const answers = {}; let missing = 0;
+  SFBB_REVIEW_QS.forEach(([k])=>{ const r=document.querySelector(`input[name="srq_${k}"]:checked`); if(!r) missing++; answers[k]={a:r?r.value:'', note:hsVal('srn_'+k)}; });
+  const actions = hsVal('srActions');
+  if(missing){ alert('Please answer every question with Yes or No.'); return; }
+  if(!actions){ alert('Please fill in "Changes we will make" (write "None" if nothing).'); return; }
+  fireAskSign('Sign the review','Choose your name and enter your own sign-in PIN.', staffId=>{
+    hsTouch('reviews', {id:hsId('rv'), date:dk(today0()), from, answers, actions, by:staffId, byName:hsStaffName(staffId)});
+    fireCloseOv('hsOv'); renderAll(); showFlash('✓ Review signed. Next one due '+hsDKNice(hsAddDays(dk(today0()),SFBB_REVIEW_DAYS)));
+  });
+}
+
+// ── manager / deputy editors ──
+function sfbbEditMethod(id){
+  if(!elevated()) return;
+  const m = id ? sfbb.methods[id] : {section:SFBB_SECTIONS[0], title:'', ours:''};
+  document.getElementById('hsBody').innerHTML = `
+    <h2>${id?'Safe method':'New safe method'}</h2>
+    <div class="fm-sub">Write how you actually do it at Little Puddings. Changing the wording asks every member of staff to read and sign it again.</div>
+    <label class="af-label">Section</label>
+    <select class="af-select" id="smSec">${SFBB_SECTIONS.map(s=>`<option ${m.section===s?'selected':''}>${s}</option>`).join('')}</select>
+    <label class="af-label">Title</label><input class="af-input" id="smTitle" value="${fEsc(m.title)}">
+    ${hsTA('smOurs','How we do it','Copy across from your paper pack and add anything specific to the setting.',m.ours)}
+    ${id?`<div style="font-size:12px;color:var(--bark);margin-top:8px">Version ${m.version||0}${m.reviewed?', last reviewed '+hsDKNice(m.reviewed):''}. Signed by: ${hsActiveStaff().filter(s=>m.signs&&m.signs[s.id]&&m.signs[s.id].v>=m.version&&m.version>0).map(s=>fEsc(s.name)).join(', ')||'nobody yet'}.</div>`:''}
+    <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
+      <button class="fire-big fire-go" style="flex:1.4" onclick="sfbbSaveMethod('${id||''}')">Save</button>
+      ${id?`<button class="fire-big fire-cx" style="flex:1" onclick="sfbbMethodReviewed('${id}')">Reviewed, no changes</button>`:''}
+    </div>
+    ${id&&managerMode?`<button class="fire-big fire-cx" style="color:#A13A2A" onclick="sfbbDeleteMethod('${id}')">Remove this method</button>`:''}
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Close</button>`;
+  fireOpenOv('hsOv');
+}
+function sfbbSaveMethod(id){
+  const section=hsVal('smSec'), title=hsVal('smTitle'), ours=hsVal('smOurs');
+  if(!title){ alert('Please give it a title.'); return; }
+  const m = id ? sfbb.methods[id] : {id:hsId('sm'), version:0, signs:{}, order:999};
+  const changed = (m.ours||'') !== ours;
+  m.section=section; m.title=title; m.ours=ours;
+  if(changed && ours){ m.version=(m.version||0)+1; m.reviewed=dk(today0()); }
+  hsTouch('methods', m); fireCloseOv('hsOv'); renderAll();
+  showFlash(changed&&ours?'✓ Saved. Staff will be asked to read and sign it':'✓ Saved');
+}
+function sfbbMethodReviewed(id){ const m=sfbb.methods[id]; if(!m) return; m.reviewed=dk(today0()); hsTouch('methods',m); fireCloseOv('hsOv'); renderAll(); showFlash('✓ Marked as reviewed'); }
+function sfbbDeleteMethod(id){ if(!managerMode||!confirm('Remove this safe method?')) return; const m=sfbb.methods[id]; m.deleted=true; hsTouch('methods',m); fireCloseOv('hsOv'); renderAll(); }
+
+function sfbbEditSupplier(id){
+  if(!elevated()) return;
+  const s = id ? sfbb.suppliers[id] : {};
+  document.getElementById('hsBody').innerHTML = `
+    <h2>${id?'Supplier':'New supplier'}</h2>
+    <label class="af-label">Name</label><input class="af-input" id="suName" value="${fEsc(s.name||'')}" placeholder="For example: Asda home delivery">
+    <label class="af-label">What we get from them</label><input class="af-input" id="suWhat" value="${fEsc(s.what||'')}">
+    <label class="af-label">Contact details</label><input class="af-input" id="suContact" value="${fEsc(s.contact||'')}">
+    <button class="fire-big fire-go" style="margin-top:16px" onclick="sfbbSaveSupplier('${id||''}')">Save</button>
+    ${id?`<button class="fire-big fire-cx" style="color:#A13A2A" onclick="sfbbDeleteSupplier('${id}')">Remove</button>`:''}
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Close</button>`;
+  fireOpenOv('hsOv');
+}
+function sfbbSaveSupplier(id){
+  const name=hsVal('suName'); if(!name){ alert('Please add a name.'); return; }
+  const s = id ? sfbb.suppliers[id] : {id:hsId('su')};
+  s.name=name; s.what=hsVal('suWhat'); s.contact=hsVal('suContact');
+  hsTouch('suppliers', s); fireCloseOv('hsOv'); renderAll();
+}
+function sfbbDeleteSupplier(id){ if(!confirm('Remove this supplier from the list?')) return; const s=sfbb.suppliers[id]; s.deleted=true; hsTouch('suppliers',s); fireCloseOv('hsOv'); renderAll(); }
+
+function sfbbEditCert(id){
+  if(!elevated()) return;
+  const c = id ? sfbb.certs[id] : {};
+  document.getElementById('hsBody').innerHTML = `
+    <h2>Food hygiene training</h2>
+    <label class="af-label">Staff member</label>
+    <select class="af-select" id="ceStaff"><option value="">Choose</option>${hsActiveStaff().map(s=>`<option value="${fEsc(s.id)}" ${c.staffId===s.id?'selected':''}>${fEsc(s.name)}</option>`).join('')}</select>
+    <label class="af-label">Course</label><input class="af-input" id="ceCourse" value="${fEsc(c.course||'')}" placeholder="For example: Level 2 Food Hygiene and Safety">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div><label class="af-label">Completed</label><input class="af-input" type="date" id="ceDate" value="${fEsc(c.date||'')}"></div>
+      <div><label class="af-label">Renew by</label><input class="af-input" type="date" id="ceRenew" value="${fEsc(c.renew||'')}"></div>
+    </div>
+    <button class="fire-big fire-go" style="margin-top:16px" onclick="sfbbSaveCert('${id||''}')">Save</button>
+    ${id?`<button class="fire-big fire-cx" style="color:#A13A2A" onclick="sfbbDeleteCert('${id}')">Remove</button>`:''}
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Close</button>`;
+  fireOpenOv('hsOv');
+}
+function sfbbSaveCert(id){
+  const staffId=hsVal('ceStaff'), course=hsVal('ceCourse');
+  if(!staffId||!course){ alert('Please choose the staff member and add the course.'); return; }
+  const c = id ? sfbb.certs[id] : {id:hsId('ce')};
+  Object.assign(c,{staffId, course, date:hsVal('ceDate'), renew:hsVal('ceRenew')});
+  hsTouch('certs', c); fireCloseOv('hsOv'); renderAll();
+}
+function sfbbDeleteCert(id){ if(!confirm('Remove this training record?')) return; const c=sfbb.certs[id]; c.deleted=true; hsTouch('certs',c); fireCloseOv('hsOv'); renderAll(); }
+
+// ── milk and formula, one record per child ──
+function sfbbEditMilk(childId){
+  if(!elevated()) return;
+  const c = CHILDREN.find(x=>x.id===childId); if(!c) return;
+  const m = sfbb.milk[childId] || {};
+  document.getElementById('hsBody').innerHTML = `
+    <h2>Milk and formula: ${fEsc(cName(c))}</h2>
+    <label class="af-label">Milk at the setting now</label>
+    <select class="af-select" id="mkType"><option value="">Choose</option>${MILK_TYPES.map(t=>`<option ${m.type===t?'selected':''}>${fEsc(t)}</option>`).join('')}</select>
+    <label class="af-label">Brand and stage, if formula</label><input class="af-input" id="mkBrand" value="${fEsc(m.brand||'')}">
+    <label class="af-label">Supplied by</label>
+    <select class="af-select" id="mkSupplied"><option value="">Choose</option>${['Parents','Setting'].map(t=>`<option ${m.supplied===t?'selected':''}>${t}</option>`).join('')}</select>
+    ${hsTA('mkPrep','How it is made up, stored and labelled here','For example: powder in a labelled dispenser, made up fresh for each feed, unused feed thrown away after an hour',m.prep)}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div><label class="af-label">Moved to cow’s milk on</label><input class="af-input" type="date" id="mkCow" value="${fEsc(m.cowFrom||'')}"></div>
+      <div><label class="af-label">Agreed with parents on</label><input class="af-input" type="date" id="mkAgreed" value="${fEsc(m.agreed||'')}"></div>
+    </div>
+    ${hsTA('mkNotes','Notes','',m.notes)}
+    ${(m.history||[]).length?`<div class="fd-sec">Changes</div>${m.history.slice().reverse().map(h=>`<div style="font-size:12px;color:var(--bark);margin-bottom:3px">${hsDateStr(h.at)}, ${fEsc(h.by)}: ${fEsc(h.text)}</div>`).join('')}`:''}
+    <button class="fire-big fire-go" style="margin-top:16px" onclick="sfbbSaveMilk('${childId}')">Save</button>
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Close</button>`;
+  fireOpenOv('hsOv');
+}
+function sfbbSaveMilk(childId){
+  const old = sfbb.milk[childId] || {id:childId, history:[]};
+  const n = {type:hsVal('mkType'), brand:hsVal('mkBrand'), supplied:hsVal('mkSupplied'), prep:hsVal('mkPrep'), cowFrom:hsVal('mkCow'), agreed:hsVal('mkAgreed'), notes:hsVal('mkNotes')};
+  const bits = [];
+  if((old.type||'')!==n.type) bits.push('milk now '+(n.type||'not set'));
+  if((old.brand||'')!==n.brand && n.brand) bits.push('brand '+n.brand);
+  if((old.cowFrom||'')!==n.cowFrom && n.cowFrom) bits.push('moved to cow’s milk '+hsDKNice(n.cowFrom));
+  if((old.agreed||'')!==n.agreed && n.agreed) bits.push('agreed with parents '+hsDKNice(n.agreed));
+  const rec = Object.assign({}, old, n, {id:childId});
+  rec.history = (old.history||[]).concat(bits.length?[{at:Date.now(), by:hsWho(), text:bits.join('; ')}]:[]);
+  hsTouch('milk', rec); fireCloseOv('hsOv'); renderAll(); showFlash('✓ Saved');
+}
+
+// ── view, approve, comment (problems) ──
+function sfbbOpenProblemDetail(id){
+  if(!elevated()) return;
+  const p = sfbb.problems[id]; if(!p) return;
+  const txt = (l,v)=> v?`<div class="fd-sec">${l}</div><div class="fd-text">${fEsc(v)}</div>`:'';
+  document.getElementById('hsBody').innerHTML = `
+    <h2>${fEsc(p.type)}</h2>
+    <div style="margin-bottom:10px">${hsBadge(p.status)}</div>
+    <div class="fd-kv"><div>When</div><div>${hsDKNice(p.date)} ${fEsc(p.time||'')}</div><div>Recorded by</div><div>${fEsc(p.byName)}, ${hsDateStr(p.signedAt||p.at)}</div>
+      ${p.approvedBy?`<div>Approved by</div><div>${fEsc(p.approvedBy)}, ${hsDateStr(p.approvedAt)}</div>`:''}</div>
+    ${txt('What happened',p.what)}${txt('What was done straight away',p.did)}${txt('Food thrown away',p.food)}${txt('What will stop it happening again',p.stop)}
+    ${(p.comments||[]).length?`<div class="fd-sec">Follow-up comments</div>${p.comments.map(c=>`<div class="fd-text" style="margin-bottom:6px"><b>${fEsc(c.by)}, ${fmtUK(new Date(c.at))}:</b> ${fEsc(c.text)}</div>`).join('')}`:''}
+    <label class="af-label">Add a follow-up comment</label><textarea class="af-input" id="spComment"></textarea>
+    <button class="fire-sbtn" style="margin-top:6px;padding:9px 13px" onclick="sfbbAddComment('${id}')">Add comment</button>
+    <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
+      ${p.status==='submitted'&&managerMode?`<button class="fire-big fire-go" style="flex:1" onclick="sfbbApprove('${id}')">Approve and lock</button>`:''}
+      ${managerMode?`<button class="fire-big fire-cx" style="flex:1;color:#A13A2A" onclick="sfbbDeleteProblem('${id}')">Delete</button>`:''}
+    </div>
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Close</button>`;
+  fireOpenOv('hsOv');
+}
+function sfbbApprove(id){ const p=sfbb.problems[id]; if(!p||!managerMode) return; p.status='approved'; p.approvedBy='Manager'; p.approvedAt=Date.now(); hsTouch('problems',p); sfbbOpenProblemDetail(id); renderAll(); showFlash('✓ Approved'); }
+function sfbbAddComment(id){ const p=sfbb.problems[id], t=hsVal('spComment'); if(!p||!t) return; p.comments=(p.comments||[]).concat([{by:hsWho(), at:Date.now(), text:t}]); hsTouch('problems',p); sfbbOpenProblemDetail(id); }
+function sfbbDeleteProblem(id){ if(!managerMode||!confirm('Delete this record for good? Only for a record made by mistake.')) return; const p=sfbb.problems[id]; p.deleted=true; hsTouch('problems',p); fireCloseOv('hsOv'); renderAll(); }
+function sfbbOpenReviewDetail(id){
+  if(!elevated()) return;
+  const r = sfbb.reviews[id]; if(!r) return;
+  document.getElementById('hsBody').innerHTML = `
+    <h2>4-weekly review, ${hsDKNice(r.date)}</h2>
+    <div class="fm-sub">Covers ${hsDKNice(r.from)} to ${hsDKNice(r.date)}. Signed by ${fEsc(r.byName)}.</div>
+    ${SFBB_REVIEW_QS.map(([k,q])=>{ const a=(r.answers||{})[k]||{}; return `<div class="fd-sec" style="font-size:13px">${fEsc(q)}</div><div class="fd-text"><b>${fEsc(a.a)}</b>${a.note?'. '+fEsc(a.note):''}</div>`; }).join('')}
+    <div class="fd-sec">Changes we will make</div><div class="fd-text">${fEsc(r.actions)}</div>
+    <button class="fire-big fire-cx" style="margin-top:16px" onclick="fireCloseOv('hsOv')">Close</button>`;
+  fireOpenOv('hsOv');
+}
+
+// ── Food Safety tab ──
+function renderSfbbTab(){
+  const box = document.getElementById('sfbbTabBody'); if(!box) return;
+  if(managerMode) sfbbEnsureSeed();
+  const today = dk(today0()), due = sfbbReviewDueOn();
+  const probs = hsList('problems').sort((a,b)=>((b.date||'')+(b.time||'')).localeCompare((a.date||'')+(a.time||'')));
+  const dels = hsList('deliveries').sort((a,b)=>((b.date||'')+(b.time||'')).localeCompare((a.date||'')+(a.time||'')));
+  const awaiting = probs.filter(p=>p.status==='submitted').length;
+  const methods = hsList('methods').sort((a,b)=>SFBB_SECTIONS.indexOf(a.section)-SFBB_SECTIONS.indexOf(b.section) || (a.order||0)-(b.order||0) || a.title.localeCompare(b.title));
+  const staff = hsActiveStaff();
+  const written = methods.filter(m=>m.ours).length;
+  const sectionHTML = SFBB_SECTIONS.map(sec=>{
+    const ms = methods.filter(m=>m.section===sec); if(!ms.length) return '';
+    return `<tr><th colspan="4" style="padding-top:12px">${fEsc(sec)}</th></tr>` + ms.map(m=>{
+      const signed = m.version>0 ? staff.filter(s=>m.signs&&m.signs[s.id]&&m.signs[s.id].v>=m.version).length : 0;
+      return `<tr><td><b>${fEsc(m.title)}</b></td>
+        <td>${m.ours?'Reviewed '+hsDKNice(m.reviewed):'<span style="color:var(--gold-light)">Not written yet</span>'}</td>
+        <td>${m.ours?signed+' of '+staff.length+' signed':''}</td>
+        <td style="text-align:right"><button class="fire-sbtn" onclick="sfbbEditMethod('${m.id}')">${m.ours?'Open':'Write'}</button></td></tr>`;
+    }).join('');
+  }).join('');
+  const probRows = probs.slice(0,30).map(p=>`<tr><td style="white-space:nowrap">${hsDKNice(p.date)}</td><td><b>${fEsc(p.type)}</b><br><span style="opacity:0.75">${fEsc(p.what)}</span></td><td>${fEsc(p.food||'')}</td><td>${fEsc(p.byName)}</td><td>${hsBadge(p.status)}</td><td><button class="fire-sbtn" onclick="sfbbOpenProblemDetail('${p.id}')">View</button></td></tr>`).join('');
+  const delRows = dels.slice(0,12).map(d=>{ const ok=Object.values(d.checks||{}).every(Boolean); return `<tr><td style="white-space:nowrap">${hsDKNice(d.date)} ${fEsc(d.time||'')}</td><td>${fEsc(d.supplier)}</td><td>${ok?'✓ All checked':'⚠ Not all checked'}</td><td>${fEsc(d.issue||'')}</td><td>${fEsc(d.byName)}</td></tr>`; }).join('');
+  const milkKids = CHILDREN.filter(c=>!c.archived).sort((a,b)=>cName(a).localeCompare(cName(b)));
+  const milkRows = milkKids.filter(c=>sfbb.milk[c.id]).map(c=>{ const m=sfbb.milk[c.id]; return `<tr><td><b>${fEsc(cName(c))}</b></td><td>${fEsc(m.type||'')}${m.brand?'<br><span style="opacity:0.75">'+fEsc(m.brand)+'</span>':''}</td><td>${fEsc(m.supplied||'')}</td><td>${m.cowFrom?hsDKNice(m.cowFrom):''}</td><td><button class="fire-sbtn" onclick="sfbbEditMilk('${c.id}')">Open</button></td></tr>`; }).join('');
+  const milkAdd = milkKids.filter(c=>!sfbb.milk[c.id]);
+  const certs = hsList('certs');
+  const trainRows = staff.map(s=>{
+    const cs = certs.filter(c=>c.staffId===s.id);
+    const signedN = methods.filter(m=>m.version>0 && m.signs&&m.signs[s.id]&&m.signs[s.id].v>=m.version).length;
+    const certTxt = cs.map(c=>`<span style="cursor:pointer;text-decoration:underline" onclick="sfbbEditCert('${c.id}')">${fEsc(c.course)}</span>${c.date?', '+hsDKNice(c.date):''}${c.renew?(c.renew<today?' <b style="color:#F4DEDA">renewal overdue</b>':', renew by '+hsDKNice(c.renew)):''}`).join('<br>');
+    return `<tr><td><b>${fEsc(s.name)}</b></td><td>${certTxt||'<span style="opacity:0.6">none recorded</span>'}</td><td>${signedN} of ${methods.filter(m=>m.version>0).length}</td></tr>`;
+  }).join('');
+  const supRows = hsList('suppliers').sort((a,b)=>a.name.localeCompare(b.name)).map(s=>`<tr><td><b>${fEsc(s.name)}</b></td><td>${fEsc(s.what||'')}</td><td>${fEsc(s.contact||'')}</td><td><button class="fire-sbtn" onclick="sfbbEditSupplier('${s.id}')">Edit</button></td></tr>`).join('');
+  const revRows = hsList('reviews').sort((a,b)=>b.date.localeCompare(a.date)).slice(0,13).map(r=>`<tr><td>${hsDKNice(r.date)}</td><td>${fEsc(r.byName)}</td><td>${fEsc(r.actions)}</td><td><button class="fire-sbtn" onclick="sfbbOpenReviewDetail('${r.id}')">View</button></td></tr>`).join('');
+  const empty = t=>`<div style="color:rgba(255,255,255,0.5);font-size:12px">${t}</div>`;
+  box.innerHTML = `
+    <div class="sec-head"><div class="sec-label">Food Safety</div><div class="sec-line"></div></div>
+    <div class="sec-sub">Safer Food, Better Business: safe methods, problems, deliveries, milk and formula, training, suppliers and the 4-weekly review</div>
+
+    <div class="set-section">
+      <div class="set-title">At a glance</div>
+      <div style="color:#fff;font-size:13px;line-height:1.8">
+        Next 4-weekly review: <b style="color:var(--gold-light)">${due?(due<=today?'due now ('+hsDKNice(due)+')':hsDKNice(due)):'not set'}</b><br>
+        Safe methods written: <b style="color:var(--gold-light)">${written} of ${methods.length}</b> &nbsp;·&nbsp; Staff with something to read and sign: <b style="color:var(--gold-light)">${staff.filter(s=>hsUnreadFor(s.id).length).length}</b><br>
+        Problems in the last 4 weeks: <b style="color:var(--gold-light)">${probs.filter(p=>p.date>=hsAddDays(today,-SFBB_REVIEW_DAYS)).length}</b> &nbsp;·&nbsp; Waiting for approval: <b style="color:var(--gold-light)">${awaiting}</b>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="fire-sbtn" style="padding:10px 14px" onclick="sfbbOpenReview()">Do the 4-weekly review</button>
+        <button class="fire-sbtn" style="padding:10px 14px" onclick="sfbbOpenProblem()">Log a problem</button>
+        <button class="fire-sbtn" style="padding:10px 14px" onclick="sfbbOpenDelivery()">Log a delivery check</button>
+      </div>
+    </div>
+
+    <div class="set-section">
+      <div class="set-title">Our safe methods</div>
+      <div class="sec-sub" style="margin-bottom:8px">Write each one the way you do it here. Saving new wording asks every member of staff to read and sign it again on the Staff tab.</div>
+      <div style="overflow-x:auto"><table class="fire-tbl">${sectionHTML}</table></div>
+      <button class="fire-sbtn" style="margin-top:10px;padding:9px 13px" onclick="sfbbEditMethod('')">+ Add a safe method</button>
+    </div>
+
+    <div class="set-section">
+      <div class="set-title">Problems and what we did</div>
+      ${probRows?`<div style="overflow-x:auto"><table class="fire-tbl"><tr><th>Date</th><th>Problem</th><th>Food thrown away</th><th>By</th><th>Status</th><th></th></tr>${probRows}</table></div>`:empty('Nothing logged yet. Staff use the "Food safety problem" button on the Staff tab.')}
+    </div>
+
+    <div class="set-section">
+      <div class="set-title">Deliveries put away</div>
+      ${delRows?`<div style="overflow-x:auto"><table class="fire-tbl"><tr><th>When</th><th>From</th><th>Checks</th><th>Anything not right</th><th>By</th></tr>${delRows}</table></div>`:empty('No delivery checks yet. Staff use the "Shopping put away" button on the Staff tab.')}
+    </div>
+
+    <div class="set-section">
+      <div class="set-title">Milk and formula</div>
+      <div class="sec-sub" style="margin-bottom:8px">One record per child: what milk they have here, how it is made up, and when they moved on to cow’s milk.</div>
+      ${milkRows?`<div style="overflow-x:auto"><table class="fire-tbl"><tr><th>Child</th><th>Milk</th><th>Supplied by</th><th>Cow’s milk from</th><th></th></tr>${milkRows}</table></div>`:''}
+      ${milkAdd.length?`<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><select class="af-select" id="milkAddSel" style="max-width:260px"><option value="">Add a record for…</option>${milkAdd.map(c=>`<option value="${fEsc(c.id)}">${fEsc(cName(c))}</option>`).join('')}</select><button class="fire-sbtn" style="padding:9px 13px" onclick="const v=document.getElementById('milkAddSel').value; if(v) sfbbEditMilk(v)">Open</button></div>`:''}
+    </div>
+
+    <div class="set-section">
+      <div class="set-title">Staff training</div>
+      <div class="sec-sub" style="margin-bottom:8px">Food hygiene courses, plus how many of the safe methods each person has read and signed. Tap a course to edit it.</div>
+      <div style="overflow-x:auto"><table class="fire-tbl"><tr><th>Staff</th><th>Food hygiene training</th><th>Safe methods signed</th></tr>${trainRows}</table></div>
+      <button class="fire-sbtn" style="margin-top:10px;padding:9px 13px" onclick="sfbbEditCert('')">+ Add training</button>
+    </div>
+
+    <div class="set-section">
+      <div class="set-title">Suppliers</div>
+      ${supRows?`<div style="overflow-x:auto"><table class="fire-tbl"><tr><th>Supplier</th><th>What we get</th><th>Contact</th><th></th></tr>${supRows}</table></div>`:empty('No suppliers yet. Add your Asda delivery here so it shows on the delivery check.')}
+      <button class="fire-sbtn" style="margin-top:10px;padding:9px 13px" onclick="sfbbEditSupplier('')">+ Add a supplier</button>
+    </div>
+
+    <div class="set-section">
+      <div class="set-title">4-weekly reviews</div>
+      ${revRows?`<div style="overflow-x:auto"><table class="fire-tbl"><tr><th>Date</th><th>Signed by</th><th>Changes we will make</th><th></th></tr>${revRows}</table></div>`:empty('No reviews yet.')}
+      ${managerMode?`<div style="margin-top:10px;font-size:12px;color:rgba(255,255,255,0.7)">First review counted from <input type="date" class="time-inp" style="max-width:170px" value="${fEsc(sfbb.settings.startedOn||'')}" onchange="sfbb.settings.startedOn=this.value;sfbb.settings.at=Date.now();markDirty();renderAll()"> (only used until the first review is signed)</div>`:''}
+    </div>
+
+    <div class="set-section">
+      <div class="set-title">Food safety records PDF</div>
+      <div class="sec-sub" style="margin-bottom:8px">Safe methods with who has signed them, problems, deliveries, reviews, training, suppliers and milk records. Good to have ready for Ofsted or an environmental health visit.</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+        <label style="font-size:11px;color:rgba(255,255,255,0.6)">From</label><input type="date" id="sfbbPdfFrom" class="time-inp" style="max-width:170px" value="${hsAddMonths(today,-3)}">
+        <label style="font-size:11px;color:rgba(255,255,255,0.6)">To</label><input type="date" id="sfbbPdfTo" class="time-inp" style="max-width:170px" value="${today}">
+      </div>
+      <button onclick="sfbbExportPDF()" style="width:100%;padding:11px;background:var(--forest);color:#fff;border:none;border-radius:9px;font-weight:700;font-size:12px;cursor:pointer">Generate food safety PDF</button>
+    </div>`;
+}
+
+// ════ RISK ASSESSMENTS ════
+function raTouch(r){ r.at = Date.now(); riskAssessments[r.id] = r; markDirty(); }
+function raList(){ return Object.values(riskAssessments).filter(r=>r && !r.deleted).sort((a,b)=>(a.title||'').localeCompare(b.title||'')); }
+function raNextReview(r){ return r.lastReviewed ? hsAddMonths(r.lastReviewed, Number(r.every)||12) : ''; }
+// Risk scoring matches the Little Puddings risk assessment documents:
+// rating = likelihood x severity; likelihood 1, 2, 4, 5; severity 1 to 3.
+const RA_L = [[1,'Most unlikely'],[2,'Unlikely'],[4,'Likely'],[5,'Most likely']];
+const RA_S = [[1,'Trivial'],[2,'Slight'],[3,'Serious / major / death']];
+const RA_FRAMEWORK = 'EYFS Statutory Framework (September 2025)';
+function raBand(score){
+  if(!score) return null;
+  if(score<=3) return {name:'Minimal', action:'maintain controls', bg:'#E8F1EC', fg:'#1A7A4A', rgb:[204,232,214]};
+  if(score<=5) return {name:'Low', action:'review controls', bg:'#FBF3DC', fg:'#8a6a00', rgb:[251,236,190]};
+  if(score<=8) return {name:'Medium', action:'improve controls', bg:'#FBE3C8', fg:'#9a5200', rgb:[250,214,170]};
+  return {name:'High', action:'act immediately', bg:'#F4DEDA', fg:'#A13A2A', rgb:[240,196,188]};
+}
+function raLines(v){ return Array.isArray(v) ? v.filter(Boolean) : String(v||'').split('\n').map(s=>s.trim()).filter(Boolean); }
+function raScoreChip(l,s){
+  const sc=(Number(l)||0)*(Number(s)||0), b=raBand(sc);
+  return b ? `<span style="display:inline-block;min-width:54px;text-align:center;padding:4px 6px;border-radius:8px;background:${b.bg};color:${b.fg};font-weight:700;font-size:12px;line-height:1.3">${sc}<br><span style="font-weight:400;font-size:10px">L${l} x S${s}</span></span>` : '';
+}
+function raRowsHTML(r){
+  const rows = r.rows||[];
+  if(!rows.length) return '<div class="fd-text">No hazards written yet.</div>';
+  const ul = a => raLines(a).length ? `<ul style="margin:0;padding-left:16px">${raLines(a).map(x=>`<li style="margin-bottom:3px">${fEsc(x)}</li>`).join('')}</ul>` : '';
+  return rows.map((x,i)=>`
+    <div style="background:#fff;border-radius:12px;padding:12px 14px;margin-bottom:10px;font-size:12.5px;line-height:1.45">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+        <div><div style="font-size:10px;font-weight:700;color:var(--bark);text-transform:uppercase;letter-spacing:0.5px">Hazard ${i+1}</div><div style="font-weight:700;color:var(--forest);font-size:14px">${fEsc(x.hazard)}</div></div>
+        <div style="display:flex;gap:6px;align-items:center">${raScoreChip(x.l,x.s)}${x.rl?'<span style="color:var(--bark)">›</span>'+raScoreChip(x.rl,x.rs):''}</div>
+      </div>
+      <div class="fd-sec" style="margin-top:8px">Control measures</div>${ul(x.controls)}
+      ${raLines(x.residual).length?`<div class="fd-sec">Residual risk</div>${ul(x.residual)}`:''}
+      ${raLines(x.further).length?`<div class="fd-sec">Further action to reduce residual risk</div>${ul(x.further)}`:''}
+    </div>`).join('');
+}
+function raRowEditor(x){
+  const opt = (list,v)=>`<option value="">-</option>`+list.map(([n,l])=>`<option value="${n}" ${Number(v)===n?'selected':''}>${n}: ${l}</option>`).join('');
+  const ta = (cls,ph,v)=>`<textarea class="af-input ${cls}" placeholder="${ph}" style="margin-top:6px;min-height:70px" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px'">${fEsc(raLines(v).join('\n'))}</textarea>`;
+  return `<div class="ra-row" style="background:#fff;border-radius:12px;padding:12px;margin-bottom:10px">
+    <input class="af-input raH" placeholder="Hazard" value="${fEsc(x.hazard||'')}" style="font-weight:700">
+    <div class="af-label" style="margin-top:8px">Control measures (one per line)</div>${ta('raC','',x.controls)}
+    <div class="af-label" style="margin-top:8px">Residual risk</div>${ta('raRes','',x.residual)}
+    <div class="af-label" style="margin-top:8px">Risk rating</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center">
+      <select class="af-select raL" onchange="raRowScore(this)">${opt(RA_L,x.l)}</select>
+      <select class="af-select raS" onchange="raRowScore(this)">${opt(RA_S,x.s)}</select>
+      <span class="raScore1">${raScoreChip(x.l,x.s)}</span>
+    </div>
+    <div class="af-label" style="margin-top:8px">Further action to reduce residual risk (one per line)</div>${ta('raF','',x.further)}
+    <div class="af-label" style="margin-top:8px">Revised rating</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center">
+      <select class="af-select raRL" onchange="raRowScore(this)">${opt(RA_L,x.rl)}</select>
+      <select class="af-select raRS" onchange="raRowScore(this)">${opt(RA_S,x.rs)}</select>
+      <span class="raScore2">${raScoreChip(x.rl,x.rs)}</span>
+    </div>
+    <button class="fire-sbtn" style="background:#A13A2A;color:#fff;margin-top:10px" onclick="if(confirm('Remove this hazard?')) this.closest('.ra-row').remove()">Remove hazard</button>
+  </div>`;
+}
+function raRowScore(el){
+  const row = el.closest('.ra-row'); const g = c=>row.querySelector(c).value;
+  row.querySelector('.raScore1').innerHTML = raScoreChip(g('.raL'), g('.raS'));
+  row.querySelector('.raScore2').innerHTML = raScoreChip(g('.raRL'), g('.raRS'));
+}
+function raEdit(id, mode){
+  if(!elevated()) return;
+  const r = id ? riskAssessments[id] : {mode: mode||'app', every:12, rows:[], framework:RA_FRAMEWORK};
+  const isWord = r.mode==='word';
+  document.getElementById('hsBody').innerHTML = `
+    <h2>${id?fEsc(r.title):(isWord?'Add a risk assessment kept in Word':'New risk assessment')}</h2>
+    <div class="fm-sub">${isWord?'The document stays in Word; the app tracks its review date and who has read it.':'Changing the wording asks every member of staff to read and sign it again.'}</div>
+    <label class="af-label">Title</label><input class="af-input" id="raTitle" value="${fEsc(r.title||'')}" placeholder="For example: Outdoor Areas and Play Equipment">
+    <label class="af-label">Framework</label><input class="af-input" id="raFw" value="${fEsc(r.framework||RA_FRAMEWORK)}">
+    ${isWord?`<label class="af-label">Where the Word document is</label><input class="af-input" id="raFile" value="${fEsc(r.wordFile||'')}" placeholder="For example: OneDrive > Policies > Safe Sleeping RA.docx">`:''}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div><label class="af-label">Last reviewed</label><input class="af-input" type="date" id="raLast" value="${fEsc(r.lastReviewed||'')}"></div>
+      <div><label class="af-label">Review every</label><select class="af-select" id="raEvery">${[[1,'Month'],[3,'3 months'],[6,'6 months'],[12,'Year']].map(([v,l])=>`<option value="${v}" ${Number(r.every)===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    </div>
+    ${id?`<label class="af-label">Reason for this review or change</label><input class="af-input" id="raReason" placeholder="For example: annual review; new floor mattresses; after an accident">`:''}
+    ${isWord?'':`<div class="fd-sec">Hazards</div><div id="raRows">${(r.rows&&r.rows.length?r.rows:[{}]).map(raRowEditor).join('')}</div>
+    <button onclick="document.getElementById('raRows').insertAdjacentHTML('beforeend', raRowEditor({}))" style="padding:9px 13px;border-radius:10px;border:2px dashed var(--sage);background:transparent;color:var(--forest);font-weight:700;cursor:pointer;font-size:12px">+ Another hazard</button>`}
+    ${hsTA('raNotes','Notes','',r.notes)}
+    <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
+      <button class="fire-big fire-go" style="flex:1.4" onclick="raSave('${id||''}','${r.mode}')">${isWord?'Save':'Save changes'}</button>
+      ${id?`<button class="fire-big fire-cx" style="flex:1" onclick="raReviewedNoChange('${id}')">Reviewed today, no changes</button>`:''}
+    </div>
+    ${id&&isWord?`<button class="fire-big fire-cx" onclick="raWordUpdated('${id}')">The Word document has been updated</button>`:''}
+    ${id?`<button class="fire-big fire-cx" onclick="raOpenDetail('${id}')">View, history and PDF</button>`:''}
+    ${id&&managerMode?`<button class="fire-big fire-cx" style="color:#A13A2A" onclick="raDelete('${id}')">Remove this risk assessment</button>`:''}
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Close</button>`;
+  fireOpenOv('hsOv');
+  setTimeout(()=>document.querySelectorAll('#raRows textarea').forEach(t=>{ t.style.height='auto'; t.style.height=(t.scrollHeight+4)+'px'; }), 30);
+}
+function raReadRows(){
+  const n = v=>v?Number(v):null;
+  return [...document.querySelectorAll('#raRows .ra-row')].map(el=>{
+    const q = c=>el.querySelector(c).value;
+    return { hazard:q('.raH').trim(), controls:raLines(q('.raC')), residual:raLines(q('.raRes')), l:n(q('.raL')), s:n(q('.raS')),
+      further:raLines(q('.raF')), rl:n(q('.raRL')), rs:n(q('.raRS')) };
+  }).filter(x=>x.hazard||x.controls.length);
+}
+function raSave(id, mode){
+  const title = hsVal('raTitle'); if(!title){ alert('Please give the risk assessment a title.'); return; }
+  const r = id ? riskAssessments[id] : {id:hsId('ra'), mode, version:0, signs:{}, history:[]};
+  const rows = mode==='word' ? [] : raReadRows();
+  if(mode!=='word'){
+    const bad = rows.findIndex(x=>!x.hazard || !x.controls.length || !x.l || !x.s);
+    if(bad>=0){ alert('Hazard '+(bad+1)+' needs the hazard, at least one control measure and a risk rating.'); return; }
+  }
+  const key = o=>JSON.stringify({t:o.title, fw:o.framework||'', rows:o.rows||[], n:o.notes||''});
+  const before = key(r);
+  r.title=title; r.framework=hsVal('raFw'); r.every=Number(hsVal('raEvery'))||12; r.notes=hsVal('raNotes');
+  if(mode==='word') r.wordFile=hsVal('raFile'); else r.rows=rows;
+  const last = hsVal('raLast'), reason = id ? hsVal('raReason') : '';
+  const after = key(r);
+  r.history = r.history||[];
+  if(!id){
+    r.version = 1; r.lastReviewed = last || dk(today0());
+    r.history.push({at:Date.now(), by:hsWho(), text: mode==='word'?'Added to the tracker':'Written', v:1});
+  } else if(mode!=='word' && before!==after){
+    r.version = (r.version||0)+1; r.lastReviewed = dk(today0());
+    r.history.push({at:Date.now(), by:hsWho(), text:'Updated'+(reason?': '+reason:''), v:r.version});
+  } else if(last && last!==r.lastReviewed){
+    r.lastReviewed = last; r.history.push({at:Date.now(), by:hsWho(), text:'Review date set to '+hsDKNice(last)+(reason?': '+reason:''), v:r.version});
+  }
+  raTouch(r); fireCloseOv('hsOv'); renderAll();
+  showFlash(id && before!==after && mode!=='word' ? '✓ Saved. Staff will be asked to read and sign it' : '✓ Saved');
+}
+function raReviewedNoChange(id){
+  const r = riskAssessments[id]; if(!r) return;
+  const reason = hsVal('raReason');
+  fireAskSign('Sign the review','Choose your name and enter your own sign-in PIN to confirm you reviewed it.', staffId=>{
+    r.lastReviewed = dk(today0());
+    r.history = (r.history||[]).concat([{at:Date.now(), by:hsStaffName(staffId), text:'Reviewed, no changes'+(reason?': '+reason:''), v:r.version}]);
+    raTouch(r); fireCloseOv('hsOv'); renderAll(); showFlash('✓ Review recorded. Next due '+hsDKNice(raNextReview(r)));
+  });
+}
+function raWordUpdated(id){
+  const r = riskAssessments[id]; if(!r) return;
+  fireAskSign('Sign the update','Choose your name and enter your own sign-in PIN.', staffId=>{
+    r.version=(r.version||0)+1; r.lastReviewed=dk(today0());
+    r.history=(r.history||[]).concat([{at:Date.now(), by:hsStaffName(staffId), text:'Word document updated', v:r.version}]);
+    raTouch(r); fireCloseOv('hsOv'); renderAll(); showFlash('✓ Recorded. Staff will be asked to read and sign it');
+  });
+}
+function raDelete(id){ if(!managerMode||!confirm('Remove this risk assessment? Its history is kept in your backups but it will no longer show here.')) return; const r=riskAssessments[id]; r.deleted=true; raTouch(r); fireCloseOv('hsOv'); renderAll(); }
+function raOpenDetail(id){
+  if(!elevated()) return;
+  const r = riskAssessments[id]; if(!r) return;
+  const staff = hsActiveStaff();
+  document.getElementById('hsBody').innerHTML = `
+    <h2>${fEsc(r.title)}</h2>
+    <div class="fd-kv"><div>Framework</div><div>${fEsc(r.framework||'')}</div><div>Kept</div><div>${r.mode==='word'?'In Word'+(r.wordFile?': '+fEsc(r.wordFile):''):'In the app'}</div>
+      <div>Last reviewed</div><div>${hsDKNice(r.lastReviewed)}</div><div>Next review</div><div>${hsDKNice(raNextReview(r))}</div><div>Version</div><div>${r.version||0}</div></div>
+    ${r.mode==='word'?'':`<div class="fd-sec">Hazards</div>${raRowsHTML(r)}`}
+    ${r.notes?`<div class="fd-sec">Notes</div><div class="fd-text">${fEsc(r.notes)}</div>`:''}
+    <div class="fd-sec">Read and signed (this version)</div>
+    <div class="fd-text">${staff.map(s=>{ const g=r.signs&&r.signs[s.id]; return fEsc(s.name)+': '+(g&&g.v>=r.version?'signed '+fmtUK(new Date(g.at)):'<b style="color:#A13A2A">not yet</b>'); }).join('<br>')}</div>
+    <div class="fd-sec">History</div>
+    ${(r.history||[]).slice().reverse().map(h=>`<div style="font-size:12px;color:var(--bark);margin-bottom:3px">${hsDateStr(h.at)}, ${fEsc(h.by)}: ${fEsc(h.text)} (v${h.v})</div>`).join('')}
+    <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
+      <button class="fire-big fire-go" style="flex:1" onclick="raEdit('${id}')">Edit or review</button>
+      <button class="fire-big fire-cx" style="flex:1" onclick="raExportPDF('${id}')">PDF</button>
+    </div>
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Close</button>`;
+  fireOpenOv('hsOv');
+}
+function renderRaTab(){
+  const box = document.getElementById('raTabBody'); if(!box) return;
+  const today = dk(today0()), soon = hsAddDays(today, 30), staff = hsActiveStaff();
+  const list = raList();
+  const overdue = list.filter(r=>raNextReview(r) && raNextReview(r)<today).length;
+  const dueSoon = list.filter(r=>raNextReview(r)>=today && raNextReview(r)<=soon).length;
+  const rows = list.sort((a,b)=>(raNextReview(a)||'9').localeCompare(raNextReview(b)||'9')).map(r=>{
+    const nx = raNextReview(r), signed = staff.filter(s=>r.signs&&r.signs[s.id]&&r.signs[s.id].v>=r.version).length;
+    const st = !nx ? '' : nx<today ? '<span class="fire-badge" style="background:#F4DEDA;color:#A13A2A">Overdue</span>' : nx<=soon ? '<span class="fire-badge fb-sub">Due soon</span>' : '<span class="fire-badge fb-ok">Up to date</span>';
+    return `<tr><td><b>${fEsc(r.title)}</b>${r.mode==='word'?'':'<br><span style="opacity:0.7">'+(r.rows||[]).length+' hazards</span>'}</td><td>${r.mode==='word'?'Word':'App'}</td>
+      <td>${hsDKNice(r.lastReviewed)}</td><td>${hsDKNice(nx)} ${st}</td><td>${signed} of ${staff.length}</td>
+      <td style="white-space:nowrap"><button class="fire-sbtn" onclick="raOpenDetail('${r.id}')">View</button> <button class="fire-sbtn" style="background:var(--moss)" onclick="raEdit('${r.id}')">Edit</button></td></tr>`;
+  }).join('');
+  box.innerHTML = `
+    <div class="sec-head"><div class="sec-label">Risk Assessments</div><div class="sec-line"></div></div>
+    <div class="sec-sub">Write them here, or keep them in Word and track them here. Either way the app tracks review dates and who has read each one.</div>
+    <div class="set-section">
+      <div class="set-title">At a glance</div>
+      <div style="color:#fff;font-size:13px;line-height:1.8">
+        Risk assessments: <b style="color:var(--gold-light)">${list.length}</b> &nbsp;·&nbsp; Overdue for review: <b style="color:var(--gold-light)">${overdue}</b> &nbsp;·&nbsp; Due in the next 30 days: <b style="color:var(--gold-light)">${dueSoon}</b><br>
+        Staff with something to read and sign: <b style="color:var(--gold-light)">${staff.filter(s=>hsUnreadFor(s.id).length).length}</b>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="fire-sbtn" style="padding:10px 14px" onclick="raEdit('','app')">+ Write a new one here</button>
+        <button class="fire-sbtn" style="padding:10px 14px" onclick="raEdit('','word')">+ Track one kept in Word</button>
+        ${managerMode?`<button class="fire-sbtn" style="padding:10px 14px" onclick="raImportPick()">⬆ Import risk assessments</button>`:''}
+      </div>
+    </div>
+    <div class="set-section">
+      <div class="set-title">All risk assessments</div>
+      ${rows?`<div style="overflow-x:auto"><table class="fire-tbl"><tr><th>Title</th><th>Kept</th><th>Last reviewed</th><th>Next review</th><th>Signed</th><th></th></tr>${rows}</table></div>`:'<div style="color:rgba(255,255,255,0.5);font-size:12px">None yet. Add your existing risk assessments to the tracker first, then move them into the app one at a time as they come up for review.</div>'}
+    </div>
+    <div class="set-section">
+      <div class="set-title">Review register PDF</div>
+      <div class="sec-sub" style="margin-bottom:8px">One page listing every risk assessment, when it was last reviewed, when it is next due and who has signed it.</div>
+      <button onclick="raExportRegisterPDF()" style="width:100%;padding:11px;background:var(--forest);color:#fff;border:none;border-radius:9px;font-weight:700;font-size:12px;cursor:pointer">Generate review register PDF</button>
+    </div>`;
+}
+
+// ── PDFs ──
+function hsPdfStyle(doc){ return {styles:{fontSize:8.5,cellPadding:2,lineColor:[204,204,204],lineWidth:0.1,textColor:[40,40,40],overflow:'linebreak'},headStyles:{fillColor:[232,241,236],textColor:[26,122,74],fontStyle:'bold'},alternateRowStyles:{fillColor:[247,243,236]},margin:{left:12,right:12},didDrawPage:()=>pdfFooter(doc)}; }
+function hsPdfNext(doc){ return doc.lastAutoTable ? doc.lastAutoTable.finalY+7 : 44; }
+function hsPdfTable(doc, title, head, body){
+  const sty = hsPdfStyle(doc);
+  let y = hsPdfNext(doc); if(y>255){ doc.addPage(); y=20; }
+  doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(26,122,74); doc.text(title, 12, y);
+  doc.autoTable(Object.assign({startY:y+3, head:[head], body: body.length?body:[[ 'None in this period' ].concat(head.slice(1).map(()=>''))]}, sty));
+}
+function sfbbExportPDF(){
+  if(!window.jspdf){ alert('PDF library not loaded. Check the internet connection and refresh (Ctrl+F5).'); return; }
+  const f=document.getElementById('sfbbPdfFrom').value, t=document.getElementById('sfbbPdfTo').value;
+  if(!f||!t||f>t){ alert('Check the dates: "From" must be on or before "To".'); return; }
+  const {jsPDF}=window.jspdf; const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+  pdfHeader(doc,'Food Safety Records', 'Safer Food, Better Business   ·   '+hsDKNice(f)+' to '+hsDKNice(t));
+  doc.lastAutoTable = null;
+  const staff = hsActiveStaff();
+  const methods = hsList('methods').filter(m=>m.ours).sort((a,b)=>SFBB_SECTIONS.indexOf(a.section)-SFBB_SECTIONS.indexOf(b.section)||(a.order||0)-(b.order||0));
+  hsPdfTable(doc,'Our safe methods',['Section','Method','How we do it','Reviewed','Read and signed'],
+    methods.map(m=>[m.section, m.title, m.ours, hsDKNice(m.reviewed), staff.map(s=>{const g=m.signs&&m.signs[s.id]; return s.name+': '+(g&&g.v>=m.version?fmtUK(new Date(g.at)):'not yet');}).join('\n')]));
+  const inR = r=>r.date>=f && r.date<=t;
+  hsPdfTable(doc,'Problems and what we did',['Date','Problem','What happened','What we did','Food thrown away','Stopping it again','By','Status'],
+    hsList('problems').filter(inR).sort((a,b)=>a.date.localeCompare(b.date)).map(p=>[hsDKNice(p.date)+' '+(p.time||''), p.type, p.what, p.did+((p.comments||[]).length?'\nFollow-up: '+p.comments.map(c=>c.by+' '+fmtUK(new Date(c.at))+': '+c.text).join('; '):''), p.food, p.stop, p.byName, p.status==='submitted'?'Awaiting approval':p.status==='approved'?'Approved':'Recorded']));
+  hsPdfTable(doc,'Deliveries put away',['Date','From','Dates checked','Cold food first','Packaging','Stock rotated','Anything not right','By'],
+    hsList('deliveries').filter(inR).sort((a,b)=>a.date.localeCompare(b.date)).map(d=>{const c=d.checks||{}, y=v=>v?'Yes':'No'; return [hsDKNice(d.date)+' '+(d.time||''), d.supplier, y(c.dates), y(c.cold), y(c.pack), y(c.rot), d.issue||'', d.byName];}));
+  hsPdfTable(doc,'4-weekly reviews',['Date','Covers from','Answers','Changes we will make','Signed by'],
+    hsList('reviews').filter(inR).sort((a,b)=>a.date.localeCompare(b.date)).map(r=>[hsDKNice(r.date), hsDKNice(r.from), SFBB_REVIEW_QS.map(([k,q])=>{const a=(r.answers||{})[k]||{}; return q+' '+a.a+(a.note?' ('+a.note+')':'');}).join('\n'), r.actions, r.byName]));
+  const certs = hsList('certs');
+  hsPdfTable(doc,'Staff training',['Staff','Food hygiene training','Safe methods signed'],
+    staff.map(s=>[s.name, certs.filter(c=>c.staffId===s.id).map(c=>c.course+(c.date?', '+hsDKNice(c.date):'')+(c.renew?', renew by '+hsDKNice(c.renew):'')).join('\n')||'None recorded', methods.filter(m=>m.signs&&m.signs[s.id]&&m.signs[s.id].v>=m.version).length+' of '+methods.length]));
+  hsPdfTable(doc,'Suppliers',['Supplier','What we get','Contact'], hsList('suppliers').sort((a,b)=>a.name.localeCompare(b.name)).map(s=>[s.name, s.what||'', s.contact||'']));
+  hsPdfTable(doc,'Milk and formula',['Child','Milk at the setting','Brand','Supplied by','How it is made up','Cow’s milk from','Agreed with parents'],
+    CHILDREN.filter(c=>!c.archived && sfbb.milk[c.id]).map(c=>{const m=sfbb.milk[c.id]; return [cName(c), m.type||'', m.brand||'', m.supplied||'', m.prep||'', hsDKNice(m.cowFrom), hsDKNice(m.agreed)];}));
+  doc.save('LP Food Safety Records '+f+'_'+t+'.pdf');
+  showFlash('\u{1F4C4} Food safety PDF generated');
+}
+function raExportPDF(id){
+  if(!window.jspdf){ alert('PDF library not loaded. Check the internet connection and refresh (Ctrl+F5).'); return; }
+  const r = riskAssessments[id]; if(!r) return;
+  const {jsPDF}=window.jspdf; const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+  pdfHeader(doc,'Risk Assessment: '+r.title, (r.framework?'Framework: '+r.framework+'   ·   ':'')+'Reviewed '+hsDKNice(r.lastReviewed)+'   ·   Next review '+hsDKNice(raNextReview(r))+'   ·   Version '+(r.version||0));
+  doc.lastAutoTable = null;
+  const sty = hsPdfStyle(doc);
+  const bl = a => raLines(a).map(x=>'+ '+x).join('\n');
+  const rate = (l,s) => l&&s ? (l*s)+'\nL'+l+' x S'+s : '';
+  if(r.mode==='word') doc.autoTable(Object.assign({startY:44, body:[['This risk assessment is kept as a Word document'+(r.wordFile?': '+r.wordFile:'')+'.']]}, sty));
+  else doc.autoTable(Object.assign({startY:44,
+    head:[['Hazard','Control measures','Residual risk','Risk\nrating','Further action to reduce residual risk','Revised\nrating']],
+    body:(r.rows||[]).map((x,i)=>['Hazard '+(i+1)+'\n'+x.hazard, bl(x.controls), raLines(x.residual).map(v=>'-> '+v).join('\n'), rate(x.l,x.s), bl(x.further), rate(x.rl,x.rs)]),
+    columnStyles:{0:{cellWidth:42,fontStyle:'bold'},1:{cellWidth:78},2:{cellWidth:38},3:{cellWidth:17,halign:'center',fontStyle:'bold'},4:{cellWidth:80},5:{cellWidth:18,halign:'center',fontStyle:'bold'}},
+    didParseCell:(d)=>{
+      if(d.section!=='body' || (d.column.index!==3 && d.column.index!==5)) return;
+      const x=(r.rows||[])[d.row.index]; if(!x) return;
+      const b = d.column.index===3 ? raBand((x.l||0)*(x.s||0)) : raBand((x.rl||0)*(x.rs||0));
+      if(b) d.cell.styles.fillColor = b.rgb;
+    }}, sty));
+  // Risk rating key
+  let y = hsPdfNext(doc); if(y>160){ doc.addPage(); y=20; }
+  doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(26,122,74); doc.text('Risk Rating Key', 12, y);
+  doc.autoTable(Object.assign({startY:y+3, head:[['Likelihood (L)','Severity (S)','Rating bands and action']],
+    body:[['1 = Most unlikely','1 = Trivial','1-3 = Minimal: maintain controls'],['2 = Unlikely','2 = Slight','4-5 = Low: review controls'],['4 = Likely','3 = Serious / major / death','6-8 = Medium: improve controls'],['5 = Most likely','','9-15 = High: act immediately']],
+    foot:[['Risk rating = Likelihood x Severity','','']],
+    didParseCell:(d)=>{ if(d.section==='body' && d.column.index===2){ const b=raBand([2,4,6,9][d.row.index]); if(b) d.cell.styles.fillColor=b.rgb; } },
+    footStyles:{fillColor:[255,255,255],textColor:[107,100,96],fontStyle:'italic'}}, sty));
+  if(r.notes) hsPdfTable(doc,'Notes',['Notes'],[[r.notes]]);
+  hsPdfTable(doc,'Staff acknowledgement (this version)',['Staff','Read and signed'], hsActiveStaff().map(s=>{const g=r.signs&&r.signs[s.id]; return [s.name, g&&g.v>=r.version?fmtUK(new Date(g.at)):'Not yet'];}));
+  hsPdfTable(doc,'Review history',['When','Who','What','Version'], (r.history||[]).map(h=>[hsDateStr(h.at), h.by, h.text, String(h.v)]));
+  doc.save('LP Risk Assessment '+r.title.replace(/[^A-Za-z0-9 _-]/g,'')+' v'+(r.version||0)+'.pdf');
+}
+
+// Import risk assessments from a private file (never from the public code).
+function raImportPick(){ if(!managerMode){ alert('Importing needs Manager mode.'); return; } document.getElementById('raImportFile').click(); }
+function raImportFile(input){
+  const f = input.files && input.files[0]; input.value=''; if(!f) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{
+    let data; try{ data = JSON.parse(rd.result); }catch(e){ alert('That file could not be read. Please choose the risk assessments import file.'); return; }
+    if(!data || data.type!=='lp-risk-assessments' || !Array.isArray(data.items)){ alert('That is not a risk assessments import file.'); return; }
+    const have = new Set(raList().map(r=>(r.title||'').toLowerCase()));
+    const add = data.items.filter(it=>it && it.title && !have.has(it.title.toLowerCase()));
+    const skip = data.items.length - add.length;
+    if(!add.length){ alert('All '+data.items.length+' risk assessments in this file are already in the app, so nothing was added.'); return; }
+    if(!confirm('Add '+add.length+' risk assessment'+(add.length!==1?'s':'')+(skip?' ('+skip+' already in the app will be left alone)':'')+'?\n\n'+add.map(it=>'• '+it.title+' ('+(it.rows||[]).length+' hazards)').join('\n'))) return;
+    add.forEach(it=>{
+      const r = {id:hsId('ra'), mode:'app', title:it.title, framework:it.framework||RA_FRAMEWORK, every:Number(it.every)||12,
+        lastReviewed:it.lastReviewed||dk(today0()), rows:(it.rows||[]).map(x=>({hazard:x.hazard||'', controls:raLines(x.controls), residual:raLines(x.residual), l:x.l||null, s:x.s||null, further:raLines(x.further), rl:x.rl||null, rs:x.rs||null})),
+        notes:it.notes||'', version:1, signs:{}, history:[{at:Date.now(), by:hsWho(), text:'Imported'+(it.source?' from '+it.source:''), v:1}]};
+      raTouch(r);
+    });
+    renderAll(); showFlash('✓ '+add.length+' risk assessment'+(add.length!==1?'s':'')+' added');
+  };
+  rd.readAsText(f);
+}
+function raExportRegisterPDF(){
+  if(!window.jspdf){ alert('PDF library not loaded. Check the internet connection and refresh (Ctrl+F5).'); return; }
+  const {jsPDF}=window.jspdf; const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+  const staff = hsActiveStaff(), today = dk(today0());
+  pdfHeader(doc,'Risk Assessment Review Register', 'As at '+hsDKNice(today));
+  doc.lastAutoTable = null;
+  doc.autoTable(Object.assign({startY:44, head:[['Risk assessment','Hazards','Kept','Last reviewed','Next review','Status','Read and signed']],
+    body: raList().map(r=>{ const nx=raNextReview(r); return [r.title, r.mode==='word'?'':String((r.rows||[]).length), r.mode==='word'?'Word':'App', hsDKNice(r.lastReviewed), hsDKNice(nx), !nx?'':nx<today?'Overdue':'Up to date', staff.filter(s=>r.signs&&r.signs[s.id]&&r.signs[s.id].v>=r.version).length+' of '+staff.length]; })}, hsPdfStyle(doc)));
+  doc.save('LP Risk Assessment Register '+today+'.pdf');
+}
+
+// Never leave records on screen at the door: close manager views if the mode locks.
+setInterval(()=>{ const o=document.getElementById('hsOv'); if(o && o.classList.contains('vis') && !elevated() && !hsReader && hsOvNeedsElevation()) o.classList.remove('vis'); }, 1500);
+function hsOvNeedsElevation(){ const h=document.querySelector('#hsBody h2'); if(!h) return false; const t=h.textContent; return !/^(Food safety problem|Shopping put away|4-weekly food safety review|Read and sign)/.test(t); }
+
+// ── sync helpers ──
+function hsMergeRemote(rd){
+  if(rd.sfbb) Object.keys(sfbb).forEach(coll=>{
+    if(coll==='settings'){ if(rd.sfbb.settings && (rd.sfbb.settings.at||0) > (sfbb.settings.at||0)) sfbb.settings = rd.sfbb.settings; return; }
+    const remote = rd.sfbb[coll]; if(!remote) return;
+    Object.keys(remote).forEach(id=>{ const lv=sfbb[coll][id], rv=remote[id]; if(!lv || ((rv&&rv.at)||0) > ((lv&&lv.at)||0)) sfbb[coll][id]=rv; });
+  });
+  if(rd.riskAssessments) Object.keys(rd.riskAssessments).forEach(id=>{
+    const lv=riskAssessments[id], rv=rd.riskAssessments[id];
+    if(!lv || ((rv&&rv.at)||0) > ((lv&&lv.at)||0)) riskAssessments[id]=rv;
+  });
+}
+function hsLoadSaved(d){
+  if(d.sfbb){ const blank={ methods:{}, certs:{}, suppliers:{}, problems:{}, deliveries:{}, reviews:{}, milk:{}, settings:{at:0} }; sfbb = Object.assign(blank, d.sfbb); }
+  if(d.riskAssessments) riskAssessments = d.riskAssessments;
+}
+
 let staffOverrides = {}; // [dateKey][staffId] = {action:'add'|'remove'} — staff day changes (cover, day off)
 let overtime = {}; // [staffId][dateKey] = {hours, status:'approved'|'dismissed', note} — confirmed before payroll
 // [staffId][dateKey] = {late:true, early:true, at} — a late start or early finish you
@@ -3070,7 +3915,7 @@ function goToday(){ viewDate=new Date();viewDate.setHours(0,0,0,0);updateDateNav
 // ════════════════════════════════════════════════
 function setTab(t){
   currentTab=t;
-  ['children','staff','visitor','log','invoice','override','holidays','solecharge','admin','payroll','reports','settings','fire'].forEach((p,i)=>{
+  ['children','staff','visitor','log','invoice','override','holidays','solecharge','admin','payroll','reports','settings','fire','sfbb','ra'].forEach((p,i)=>{
     document.getElementById('panel-'+p).style.display=p===t?'':'none';
     document.querySelectorAll('.tab')[i].classList.toggle('active',p===t);
   });
@@ -3085,6 +3930,8 @@ function setTab(t){
   if(t==='reports')renderReports();
   if(t==='settings')renderSettings();
   if(t==='fire')renderFireTab();
+  if(t==='sfbb')renderSfbbTab();
+  if(t==='ra')renderRaTab();
 }
 
 // ════════════════════════════════════════════════
@@ -7003,6 +7850,8 @@ function renderAll(){
   if(currentTab==='reports')renderReports();
   if(currentTab==='settings')renderSettings();
   renderFireStaffPrompts();
+  renderHsStaffBar();
+  ['sfbb','ra'].forEach(t=>{ if(currentTab!==t) return; const b=document.getElementById(t+'TabBody'); if(!(document.activeElement && b && b.contains(document.activeElement))) (t==='sfbb'?renderSfbbTab:renderRaTab)(); });
   if(currentTab==='fire'){ const fb=document.getElementById('fireTabBody'); if(!(document.activeElement && fb && fb.contains(document.activeElement))) renderFireTab(); }
 }
 
