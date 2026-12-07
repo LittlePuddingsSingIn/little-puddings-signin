@@ -698,7 +698,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 7Dec-a</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 7Dec-b</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -2741,7 +2741,28 @@ function hsRenderReadList(){
     ${list.map(d=>`<div class="fire-check" onclick="hsOpenDoc('${d.kind}','${d.id}')" style="justify-content:space-between"><span>${fEsc(d.title)}<br><span style="font-size:11px;color:var(--bark);font-weight:400">${fEsc(d.sub)}</span></span><span style="font-size:12px">Read ›</span></div>`).join('')}
     <button class="fire-big fire-cx" style="margin-top:10px" onclick="hsReader=null;fireCloseOv('hsOv');renderAll()">Done</button>`;
 }
+function hsMarkViewed(kind,id){
+  if(!hsReader) return;
+  const rec = kind==='method' ? sfbb.methods[id] : riskAssessments[id]; if(!rec) return;
+  rec.views = rec.views||{}; rec.views[hsReader] = {v:rec.version, at:Date.now()};
+  if(kind==='method') hsTouch('methods',rec); else raTouch(rec);
+}
+// Plain-words status of one staff member against one document (viewed / signed, with dates and times).
+function hsWhen(ms){ const d=new Date(ms); return fmtUK(d)+' '+ts(d); }
+function hsStaffStatus(rec, staffId, short){
+  const g = rec.signs && rec.signs[staffId], vw = rec.views && rec.views[staffId];
+  const cur = g && g.v>=rec.version, viewedCur = vw && vw.v>=rec.version;
+  const sep = short ? '\n' : ' · ';
+  if(cur) return (viewedCur && vw.at<g.at ? 'Viewed '+hsWhen(vw.at)+sep : '')+'Signed '+hsWhen(g.at);
+  const parts = [];
+  if(g) parts.push('Signed an earlier version '+fmtUK(new Date(g.at)));
+  if(viewedCur) parts.push('Viewed '+hsWhen(vw.at)+', not signed yet');
+  if(!parts.length) parts.push('Not viewed yet');
+  return parts.join(sep);
+}
+function hsStaffSigned(rec, staffId){ const g=rec.signs&&rec.signs[staffId]; return !!(g && g.v>=rec.version); }
 function hsOpenDoc(kind,id){
+  hsMarkViewed(kind,id);
   const body = document.getElementById('hsBody');
   if(kind==='method'){
     const m = sfbb.methods[id]; if(!m) return;
@@ -3300,8 +3321,8 @@ function raOpenDetail(id){
       <div>Last reviewed</div><div>${hsDKNice(r.lastReviewed)}</div><div>Next review</div><div>${hsDKNice(raNextReview(r))}</div><div>Version</div><div>${r.version||0}</div></div>
     ${r.mode==='word'?'':`<div class="fd-sec">Hazards</div>${raRowsHTML(r)}`}
     ${r.notes?`<div class="fd-sec">Notes</div><div class="fd-text">${fEsc(r.notes)}</div>`:''}
-    <div class="fd-sec">Read and signed (this version)</div>
-    <div class="fd-text">${staff.map(s=>{ const g=r.signs&&r.signs[s.id]; return fEsc(s.name)+': '+(g&&g.v>=r.version?'signed '+fmtUK(new Date(g.at)):'<b style="color:#A13A2A">not yet</b>'); }).join('<br>')}</div>
+    <div class="fd-sec">Viewed and signed (version ${r.version||0})</div>
+    <div class="fd-text">${staff.map(s=>'<b>'+fEsc(s.name)+'</b>: '+(hsStaffSigned(r,s.id)?'':'<span style="color:#8a6a00">')+fEsc(hsStaffStatus(r,s.id))+(hsStaffSigned(r,s.id)?'':'</span>')).join('<br>')}</div>
     <div class="fd-sec">History</div>
     ${(r.history||[]).slice().reverse().map(h=>`<div style="font-size:12px;color:var(--bark);margin-bottom:3px">${hsDateStr(h.at)}, ${fEsc(h.by)}: ${fEsc(h.text)} (v${h.v})</div>`).join('')}
     <div style="display:flex;gap:10px;margin-top:18px;flex-wrap:wrap">
@@ -3369,7 +3390,7 @@ function sfbbExportPDF(){
   const staff = hsActiveStaff();
   const methods = hsList('methods').filter(m=>m.ours).sort((a,b)=>SFBB_SECTIONS.indexOf(a.section)-SFBB_SECTIONS.indexOf(b.section)||(a.order||0)-(b.order||0));
   hsPdfTable(doc,'Our safe methods',['Section','Method','How we do it','Reviewed','Read and signed'],
-    methods.map(m=>[m.section, m.title, m.ours, hsDKNice(m.reviewed), staff.map(s=>{const g=m.signs&&m.signs[s.id]; return s.name+': '+(g&&g.v>=m.version?fmtUK(new Date(g.at)):'not yet');}).join('\n')]));
+    methods.map(m=>[m.section, m.title, m.ours, hsDKNice(m.reviewed), staff.map(s=>s.name+': '+hsStaffStatus(m,s.id)).join('\n')]));
   const inR = r=>r.date>=f && r.date<=t;
   hsPdfTable(doc,'Problems and what we did',['Date','Problem','What happened','What we did','Food thrown away','Stopping it again','By','Status'],
     hsList('problems').filter(inR).sort((a,b)=>a.date.localeCompare(b.date)).map(p=>[hsDKNice(p.date)+' '+(p.time||''), p.type, p.what, p.did+((p.comments||[]).length?'\nFollow-up: '+p.comments.map(c=>c.by+' '+fmtUK(new Date(c.at))+': '+c.text).join('; '):''), p.food, p.stop, p.byName, p.status==='submitted'?'Awaiting approval':p.status==='approved'?'Approved':'Recorded']));
@@ -3415,7 +3436,7 @@ function raExportPDF(id){
     didParseCell:(d)=>{ if(d.section==='body' && d.column.index===2){ const b=raBand([2,4,6,9][d.row.index]); if(b) d.cell.styles.fillColor=b.rgb; } },
     footStyles:{fillColor:[255,255,255],textColor:[107,100,96],fontStyle:'italic'}}, sty));
   if(r.notes) hsPdfTable(doc,'Notes',['Notes'],[[r.notes]]);
-  hsPdfTable(doc,'Staff acknowledgement (this version)',['Staff','Read and signed'], hsActiveStaff().map(s=>{const g=r.signs&&r.signs[s.id]; return [s.name, g&&g.v>=r.version?fmtUK(new Date(g.at)):'Not yet'];}));
+  hsPdfTable(doc,'Staff acknowledgement (version '+(r.version||0)+')',['Staff','Viewed and signed'], hsActiveStaff().map(s=>[s.name, hsStaffStatus(r,s.id)]));
   hsPdfTable(doc,'Review history',['When','Who','What','Version'], (r.history||[]).map(h=>[hsDateStr(h.at), h.by, h.text, String(h.v)]));
   doc.save('LP Risk Assessment '+r.title.replace(/[^A-Za-z0-9 _-]/g,'')+' v'+(r.version||0)+'.pdf');
 }
@@ -3451,6 +3472,18 @@ function raExportRegisterPDF(){
   doc.lastAutoTable = null;
   doc.autoTable(Object.assign({startY:44, head:[['Risk assessment','Hazards','Kept','Last reviewed','Next review','Status','Read and signed']],
     body: raList().map(r=>{ const nx=raNextReview(r); return [r.title, r.mode==='word'?'':String((r.rows||[]).length), r.mode==='word'?'Word':'App', hsDKNice(r.lastReviewed), hsDKNice(nx), !nx?'':nx<today?'Overdue':'Up to date', staff.filter(s=>r.signs&&r.signs[s.id]&&r.signs[s.id].v>=r.version).length+' of '+staff.length]; })}, hsPdfStyle(doc)));
+  // Who has viewed and signed each one, with dates and times
+  const ras = raList();
+  let y = hsPdfNext(doc); if(y>150){ doc.addPage(); y=20; }
+  doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(26,122,74); doc.text('Who has viewed and signed', 12, y);
+  doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(107,100,96); doc.text('Signatures count for the current version only. Viewing is recorded from build 7Dec-b onwards; earlier signatures show the signed time only.', 12, y+4.5);
+  const colW = Math.min(45, (273-40)/Math.max(1,ras.length));
+  const colStyles = {0:{cellWidth:40,fontStyle:'bold'}}; ras.forEach((_,i)=>colStyles[i+1]={cellWidth:colW});
+  doc.autoTable(Object.assign({startY:y+7, head:[['Staff'].concat(ras.map(r=>r.title+' (v'+(r.version||0)+')'))],
+    body: staff.map(s=>[s.name].concat(ras.map(r=>hsStaffStatus(r,s.id,true)))),
+    columnStyles: colStyles,
+    didParseCell:(d)=>{ if(d.section!=='body'||d.column.index===0) return; const r=ras[d.column.index-1], s=staff[d.row.index]; if(r&&s){ d.cell.styles.fillColor = hsStaffSigned(r,s.id)?[232,241,236]:[251,243,220]; } }
+  }, hsPdfStyle(doc)));
   doc.save('LP Risk Assessment Register '+today+'.pdf');
 }
 
