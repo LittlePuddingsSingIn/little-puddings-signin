@@ -698,7 +698,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 7Dec-b</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 7Dec-c</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -3156,10 +3156,21 @@ function renderSfbbTab(){
 
     <div class="set-section">
       <div class="set-title">Food safety records PDF</div>
-      <div class="sec-sub" style="margin-bottom:8px">Safe methods with who has signed them, problems, deliveries, reviews, training, suppliers and milk records. Good to have ready for Ofsted or an environmental health visit.</div>
+      <div class="sec-sub" style="margin-bottom:8px">Starts with a one-page summary, then your safe methods with who has viewed and signed them, problems, deliveries, reviews, training, suppliers and milk records. Ready for a food hygiene inspection or Ofsted.</div>
+      ${managerMode?`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:10px">
+        ${[['responsible','Person responsible for food safety','For example: Susanne Rice'],['rating','Food hygiene rating','For example: 5'],['lastInspected','Last food hygiene inspection','For example: March 2024']].map(([k,l,ph])=>`<div><label style="font-size:11px;color:rgba(255,255,255,0.6);display:block;margin-bottom:3px">${l}</label><input class="time-inp" style="width:100%" placeholder="${ph}" value="${fEsc(sfbb.settings[k]||'')}" onchange="sfbb.settings['${k}']=this.value.trim();sfbb.settings.at=Date.now();markDirty()"></div>`).join('')}
+      </div>`:''}
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
         <label style="font-size:11px;color:rgba(255,255,255,0.6)">From</label><input type="date" id="sfbbPdfFrom" class="time-inp" style="max-width:170px" value="${hsAddMonths(today,-3)}">
         <label style="font-size:11px;color:rgba(255,255,255,0.6)">To</label><input type="date" id="sfbbPdfTo" class="time-inp" style="max-width:170px" value="${today}">
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+        <label style="font-size:11px;color:rgba(255,255,255,0.6)">Milk and formula records</label>
+        <select id="sfbbPdfMilk" class="time-inp" style="max-width:260px">
+          <option value="anon">Include, without children's names</option>
+          <option value="names">Include, with children's names</option>
+          <option value="none">Leave out</option>
+        </select>
       </div>
       <button onclick="sfbbExportPDF()" style="width:100%;padding:11px;background:var(--forest);color:#fff;border:none;border-radius:9px;font-weight:700;font-size:12px;cursor:pointer">Generate food safety PDF</button>
     </div>`;
@@ -3385,10 +3396,14 @@ function sfbbExportPDF(){
   const f=document.getElementById('sfbbPdfFrom').value, t=document.getElementById('sfbbPdfTo').value;
   if(!f||!t||f>t){ alert('Check the dates: "From" must be on or before "To".'); return; }
   const {jsPDF}=window.jspdf; const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+  const milkMode = (document.getElementById('sfbbPdfMilk')||{}).value || 'anon';
   pdfHeader(doc,'Food Safety Records', 'Safer Food, Better Business   ·   '+hsDKNice(f)+' to '+hsDKNice(t));
   doc.lastAutoTable = null;
   const staff = hsActiveStaff();
   const methods = hsList('methods').filter(m=>m.ours).sort((a,b)=>SFBB_SECTIONS.indexOf(a.section)-SFBB_SECTIONS.indexOf(b.section)||(a.order||0)-(b.order||0));
+  sfbbSummaryPage(doc, f, t, staff, methods, milkMode);
+  doc.addPage(); doc.lastAutoTable = null;
+  pdfHeader(doc,'Food Safety Records: the detail', hsDKNice(f)+' to '+hsDKNice(t));
   hsPdfTable(doc,'Our safe methods',['Section','Method','How we do it','Reviewed','Read and signed'],
     methods.map(m=>[m.section, m.title, m.ours, hsDKNice(m.reviewed), staff.map(s=>s.name+': '+hsStaffStatus(m,s.id)).join('\n')]));
   const inR = r=>r.date>=f && r.date<=t;
@@ -3402,10 +3417,57 @@ function sfbbExportPDF(){
   hsPdfTable(doc,'Staff training',['Staff','Food hygiene training','Safe methods signed'],
     staff.map(s=>[s.name, certs.filter(c=>c.staffId===s.id).map(c=>c.course+(c.date?', '+hsDKNice(c.date):'')+(c.renew?', renew by '+hsDKNice(c.renew):'')).join('\n')||'None recorded', methods.filter(m=>m.signs&&m.signs[s.id]&&m.signs[s.id].v>=m.version).length+' of '+methods.length]));
   hsPdfTable(doc,'Suppliers',['Supplier','What we get','Contact'], hsList('suppliers').sort((a,b)=>a.name.localeCompare(b.name)).map(s=>[s.name, s.what||'', s.contact||'']));
-  hsPdfTable(doc,'Milk and formula',['Child','Milk at the setting','Brand','Supplied by','How it is made up','Cow’s milk from','Agreed with parents'],
-    CHILDREN.filter(c=>!c.archived && sfbb.milk[c.id]).map(c=>{const m=sfbb.milk[c.id]; return [cName(c), m.type||'', m.brand||'', m.supplied||'', m.prep||'', hsDKNice(m.cowFrom), hsDKNice(m.agreed)];}));
-  doc.save('LP Food Safety Records '+f+'_'+t+'.pdf');
+  if(milkMode!=='none'){
+    const kids = CHILDREN.filter(c=>!c.archived && sfbb.milk[c.id]).sort((a,b)=>cName(a).localeCompare(cName(b)));
+    const label = (c,i) => milkMode==='names' ? cName(c) : 'Child '+hsLetter(i);
+    hsPdfTable(doc,'Milk and formula'+(milkMode==='names'?'':' (names removed)'),['Child','Milk at the setting','Brand','Supplied by','How it is made up','Cow\u2019s milk from','Agreed with parents'],
+      kids.map((c,i)=>{const m=sfbb.milk[c.id]; return [label(c,i), m.type||'', m.brand||'', m.supplied||'', m.prep||'', hsDKNice(m.cowFrom), hsDKNice(m.agreed)];}));
+  }
+  doc.save('LP Food Safety Records '+f+'_'+t+(milkMode==='names'?' (with names)':'')+'.pdf');
   showFlash('\u{1F4C4} Food safety PDF generated');
+}
+function hsLetter(i){ let s=''; i=i+1; while(i>0){ const m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=Math.floor((i-1)/26); } return s; }
+// One-page summary at the front of the food safety PDF (no children's names on it).
+function sfbbSummaryPage(doc, f, t, staff, methods, milkMode){
+  const today = dk(today0()), st = sfbb.settings||{};
+  const inR = r=>r.date>=f && r.date<=t;
+  const probs = hsList('problems').filter(inR), dels = hsList('deliveries').filter(inR), revs = hsList('reviews').filter(inR).sort((a,b)=>a.date.localeCompare(b.date));
+  const lastRev = sfbbReviewLast(), due = sfbbReviewDueOn();
+  const unsignedStaff = staff.filter(s=>methods.some(m=>!hsStaffSigned(m,s.id)));
+  const certs = hsList('certs');
+  const noTraining = staff.filter(s=>!certs.some(c=>c.staffId===s.id));
+  const overdueTraining = staff.filter(s=>{ const cs=certs.filter(c=>c.staffId===s.id); return cs.length && cs.every(c=>c.renew && c.renew<today); });
+  const awaiting = probs.filter(p=>p.status==='submitted');
+  const byType = {}; probs.forEach(p=>byType[p.type]=(byType[p.type]||0)+1);
+  const delIssues = dels.filter(d=>!Object.values(d.checks||{}).every(Boolean) || d.issue);
+  const milkN = CHILDREN.filter(c=>!c.archived && sfbb.milk[c.id]).length;
+  const rows = [
+    ['Setting','Little Puddings (Grounded & Curious Ltd), registered childminding setting, Lincoln'],
+    ['Person responsible for food safety', st.responsible||'Not filled in'],
+    ['Food hygiene rating', (st.rating?st.rating:'Not filled in')+(st.lastInspected?'   ·   last inspected '+st.lastInspected:'')],
+    ['Period covered', hsDKNice(f)+' to '+hsDKNice(t)],
+    ['Safe methods', methods.length+' written'+(methods.length?'   ·   '+(unsignedStaff.length?(staff.length-unsignedStaff.length)+' of '+staff.length+' staff have signed every one':'every member of staff has signed every one'):'')],
+    ['4-weekly reviews', revs.length+' in this period'+(lastRev?'   ·   last review '+hsDKNice(lastRev.date):'   ·   none signed yet')+(due?'   ·   next due '+hsDKNice(due)+(due<today?' (overdue)':''):'')],
+    ['Problems logged', probs.length ? probs.length+' ('+Object.entries(byType).map(([k,v])=>k+': '+v).join(', ')+')'+(awaiting.length?'   ·   '+awaiting.length+' awaiting approval':'   ·   all recorded or approved') : 'None in this period'],
+    ['Deliveries checked', dels.length+' in this period'+(dels.length?'   ·   '+(delIssues.length?delIssues.length+' with something not right (see detail)':'all checks completed'):'')],
+    ['Staff food hygiene training', (staff.length-noTraining.length)+' of '+staff.length+' staff have training recorded'+(overdueTraining.length?'   ·   renewal overdue for '+overdueTraining.length:'')],
+    ['Allergies and special diets', 'Recorded in each child\u2019s record in the Child Hub (not printed here)'],
+    ['Suppliers', hsList('suppliers').map(s=>s.name).join(', ')||'None listed'],
+    ['Milk and formula', milkMode==='none' ? 'Not included in this copy' : milkN+' child'+(milkN!==1?'ren':'')+' with a milk or formula record'+(milkMode==='names'?'':' (names removed)')],
+  ];
+  doc.autoTable(Object.assign({startY:46, body:rows, columnStyles:{0:{cellWidth:70,fontStyle:'bold',textColor:[26,122,74]},1:{cellWidth:203}},
+    styles:{fontSize:10,cellPadding:3.2,lineColor:[204,204,204],lineWidth:0.1,textColor:[40,40,40]}}, {margin:{left:12,right:12}, didDrawPage:()=>pdfFooter(doc)}));
+  const notes = [];
+  if(due && due<today) notes.push('The 4-weekly review is overdue (was due '+hsDKNice(due)+').');
+  if(unsignedStaff.length) notes.push(unsignedStaff.length+' member'+(unsignedStaff.length!==1?'s':'')+' of staff still to sign one or more safe methods: '+unsignedStaff.map(s=>s.name).join(', ')+'.');
+  if(noTraining.length) notes.push('No food hygiene training recorded for: '+noTraining.map(s=>s.name).join(', ')+'.');
+  if(overdueTraining.length) notes.push('Food hygiene training renewal overdue for: '+overdueTraining.map(s=>s.name).join(', ')+'.');
+  if(awaiting.length) notes.push(awaiting.length+' problem record'+(awaiting.length!==1?'s':'')+' awaiting approval.');
+  const y = hsPdfNext(doc)+2;
+  doc.setFont('times','bold'); doc.setFontSize(12); doc.setTextColor(26,122,74); doc.text(notes.length?'Points to note':'Nothing outstanding', 12, y);
+  doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(40,40,40);
+  const lines = notes.length ? notes.map(n=>'•  '+n) : ['All safe methods are signed, reviews are up to date and no records are waiting for approval.'];
+  let yy = y+6; lines.forEach(l=>{ const wr = doc.splitTextToSize(l, 270); doc.text(wr, 14, yy); yy += wr.length*5+1.5; });
 }
 function raExportPDF(id){
   if(!window.jspdf){ alert('PDF library not loaded. Check the internet connection and refresh (Ctrl+F5).'); return; }
@@ -3476,7 +3538,7 @@ function raExportRegisterPDF(){
   const ras = raList();
   let y = hsPdfNext(doc); if(y>150){ doc.addPage(); y=20; }
   doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(26,122,74); doc.text('Who has viewed and signed', 12, y);
-  doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(107,100,96); doc.text('Signatures count for the current version only. Viewing is recorded from build 7Dec-b onwards; earlier signatures show the signed time only.', 12, y+4.5);
+  doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(107,100,96); doc.text('Signatures count for the current version only. Viewing is recorded from build 7Dec-c onwards; earlier signatures show the signed time only.', 12, y+4.5);
   const colW = Math.min(45, (273-40)/Math.max(1,ras.length));
   const colStyles = {0:{cellWidth:40,fontStyle:'bold'}}; ras.forEach((_,i)=>colStyles[i+1]={cellWidth:colW});
   doc.autoTable(Object.assign({startY:y+7, head:[['Staff'].concat(ras.map(r=>r.title+' (v'+(r.version||0)+')'))],
