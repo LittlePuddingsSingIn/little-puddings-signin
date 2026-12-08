@@ -437,9 +437,12 @@
   <div id="panel-staff" style="display:none">
     <div class="sec-head"><div class="sec-label">Staff</div><div class="sec-line"></div></div>
     <div class="sec-sub">Tap your name · PIN required</div>
-    <div id="fireStaffPrompts"></div>
-    <div id="hsStaffBar"></div>
     <div class="staff-list" id="staffList"></div>
+    <div style="margin-top:22px">
+      <div class="sec-head"><div class="sec-label">Health and safety</div><div class="sec-line"></div></div>
+      <div id="fireStaffPrompts"></div>
+      <div id="hsStaffBar"></div>
+    </div>
   </div>
 
   <!-- VISITOR -->
@@ -698,7 +701,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 7Dec-c</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 8Dec-a</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -3538,7 +3541,7 @@ function raExportRegisterPDF(){
   const ras = raList();
   let y = hsPdfNext(doc); if(y>150){ doc.addPage(); y=20; }
   doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(26,122,74); doc.text('Who has viewed and signed', 12, y);
-  doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(107,100,96); doc.text('Signatures count for the current version only. Viewing is recorded from build 7Dec-c onwards; earlier signatures show the signed time only.', 12, y+4.5);
+  doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(107,100,96); doc.text('Signatures count for the current version only. Viewing is recorded from build 8Dec-a onwards; earlier signatures show the signed time only.', 12, y+4.5);
   const colW = Math.min(45, (273-40)/Math.max(1,ras.length));
   const colStyles = {0:{cellWidth:40,fontStyle:'bold'}}; ras.forEach((_,i)=>colStyles[i+1]={cellWidth:colW});
   doc.autoTable(Object.assign({startY:y+7, head:[['Staff'].concat(ras.map(r=>r.title+' (v'+(r.version||0)+')'))],
