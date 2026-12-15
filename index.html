@@ -706,7 +706,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-d</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-f</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -2826,20 +2826,31 @@ function sfbbReviewDueOn(){
   if(last) return hsAddDays(last.date, SFBB_REVIEW_DAYS);
   return sfbb.settings.startedOn ? hsAddDays(sfbb.settings.startedOn, SFBB_REVIEW_DAYS) : null;
 }
+// The health and safety tools are staff-only: a parent or visitor at the door
+// must not be able to open them. Opening asks the staff member to sign in with
+// their PIN; whatever they then record is attributed to them, so there is no
+// second PIN at save time.
+let hsActor = null;
+function hsGate(openFn){
+  hsActor = null;
+  fireAskSign('Staff sign-in', 'Choose your name and enter your PIN. The health and safety tools are for staff only.', id=>{ hsActor = id; openFn(); });
+}
+function hsSignAs(title, sub, cb){ if(hsActor){ cb(hsActor); } else { fireAskSign(title, sub, cb); } }
+
 function renderHsStaffBar(){
   const box = document.getElementById('hsStaffBar'); if(!box) return;
   const cards = [];
   const due = sfbbReviewDueOn(), dow = new Date().getDay();
-  if(due && due<=dk(today0()) && dow>=1 && dow<=5) cards.push(`<div class="fire-card"><span>The <b>4-weekly food safety review</b> is due.</span><button onclick="sfbbOpenReview()">Do review</button></div>`);
+  if(due && due<=dk(today0()) && dow>=1 && dow<=5) cards.push(`<div class="fire-card"><span>The <b>4-weekly food safety review</b> is due.</span><button onclick="hsGate(sfbbOpenReview)">Do review</button></div>`);
   if(hsAnyUnread()) cards.push(`<div class="fire-card"><span>Safe methods or risk assessments are waiting to be <b>read and signed</b>.</span><button onclick="hsOpenReadSign()">Read and sign</button></div>`);
   const ck = chokingDueInfo();
-  if(ck.due) cards.push(`<div class="fire-card"><span>A <b>choking response drill</b> is ${ck.ever?'due':'due (none recorded yet)'}.</span><button onclick="chokingOpenDrill()">Do a drill</button></div>`);
+  if(ck.due) cards.push(`<div class="fire-card"><span>A <b>choking response drill</b> is ${ck.ever?'due':'due (none recorded yet)'}.</span><button onclick="hsGate(chokingOpenDrill)">Do a drill</button></div>`);
   box.innerHTML = cards.join('') + `
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-      <button class="hs-door" onclick="sfbbOpenProblem()">⚠ Food safety problem</button>
-      <button class="hs-door" onclick="sfbbOpenDelivery()">🛒 Shopping put away</button>
+      <button class="hs-door" onclick="hsGate(sfbbOpenProblem)">⚠ Food safety problem</button>
+      <button class="hs-door" onclick="hsGate(sfbbOpenDelivery)">🛒 Shopping put away</button>
       <button class="hs-door" onclick="hsOpenReadSign()">📖 Read and sign</button>
-      <button class="hs-door" onclick="chokingOpenDrill()">🫁 Choking drill</button>
+      <button class="hs-door" onclick="hsGate(chokingOpenDrill)">🫁 Choking drill</button>
     </div>`;
 }
 
@@ -2916,7 +2927,7 @@ function chokingSaveDrill(){
   const f = {date:hsVal('ckDate'), secs:hsVal('ckSecs'), scenario:scen, took:hsVal('ckTook'), well:hsVal('ckWell')};
   const miss=[]; if(!f.date) miss.push('the date'); if(!f.scenario) miss.push('the scenario'); if(!f.took) miss.push('who took part');
   if(miss.length){ alert('Please add '+miss.join(', ')+'.'); return; }
-  fireAskSign('Sign this drill record','Choose your name and enter your own sign-in PIN. You are recording this as the person who led it.', staffId=>{
+  hsSignAs('Sign this drill record','Choose your name and enter your own sign-in PIN. You are recording this as the person who led it.', staffId=>{
     const rec = Object.assign({id:hsId('ck'), by:staffId, byName:hsStaffName(staffId), signedAt:Date.now(), comments:[]}, f);
     rec.status = hsIsApprentice(staffId) ? 'submitted' : 'recorded';
     hsTouch('chokingDrills', rec); fireCloseOv('hsOv'); renderAll();
@@ -2983,7 +2994,7 @@ function sfbbSaveProblem(){
   const f = {date:hsVal('spDate'), time:hsVal('spTime'), type:hsVal('spType'), what:hsVal('spWhat'), did:hsVal('spDid'), food:hsVal('spFood'), stop:hsVal('spStop')};
   const miss=[]; if(!f.date) miss.push('the date'); if(!f.type) miss.push('what kind of problem'); if(!f.what) miss.push('what happened'); if(!f.did) miss.push('what you did'); if(!f.food) miss.push('food thrown away (or "None")');
   if(miss.length){ alert('Please add '+miss.join(', ')+'.'); return; }
-  fireAskSign('Sign this record','Choose your name and enter your own sign-in PIN.', staffId=>{
+  hsSignAs('Sign this record','Choose your name and enter your own sign-in PIN.', staffId=>{
     const rec = Object.assign({id:hsId('fp'), by:staffId, byName:hsStaffName(staffId), signedAt:Date.now(), comments:[]}, f);
     rec.status = hsIsApprentice(staffId) ? 'submitted' : 'recorded';
     hsTouch('problems', rec); fireCloseOv('hsOv'); renderAll();
@@ -3014,7 +3025,7 @@ function sfbbSaveDelivery(){
     checks:{dates:hsVal('sdDates'), cold:hsVal('sdCold'), pack:hsVal('sdPack'), rot:hsVal('sdRot')}, issue:hsVal('sdIssue')};
   const allOk = Object.values(f.checks).every(Boolean);
   if(!allOk && !f.issue){ alert('Some checks are not ticked. Please say what was not right in the box at the bottom.'); return; }
-  fireAskSign('Sign the delivery check','Choose your name and enter your own sign-in PIN.', staffId=>{
+  hsSignAs('Sign the delivery check','Choose your name and enter your own sign-in PIN.', staffId=>{
     hsTouch('deliveries', Object.assign({id:hsId('dl'), by:staffId, byName:hsStaffName(staffId)}, f));
     fireCloseOv('hsOv'); renderAll(); showFlash('✓ Delivery check saved');
   });
@@ -3048,7 +3059,7 @@ function sfbbSaveReview(from){
   const actions = hsVal('srActions');
   if(missing){ alert('Please answer every question with Yes or No.'); return; }
   if(!actions){ alert('Please fill in "Changes we will make" (write "None" if nothing).'); return; }
-  fireAskSign('Sign the review','Choose your name and enter your own sign-in PIN.', staffId=>{
+  hsSignAs('Sign the review','Choose your name and enter your own sign-in PIN.', staffId=>{
     hsTouch('reviews', {id:hsId('rv'), date:dk(today0()), from, answers, actions, by:staffId, byName:hsStaffName(staffId)});
     fireCloseOv('hsOv'); renderAll(); showFlash('✓ Review signed. Next one due '+hsDKNice(hsAddDays(dk(today0()),SFBB_REVIEW_DAYS)));
   });
@@ -3700,7 +3711,7 @@ function raExportRegisterPDF(){
 
 // Never leave records on screen at the door: close manager views if the mode locks.
 setInterval(()=>{ const o=document.getElementById('hsOv'); if(o && o.classList.contains('vis') && !elevated() && !hsReader && hsOvNeedsElevation()) o.classList.remove('vis'); }, 1500);
-function hsOvNeedsElevation(){ const h=document.querySelector('#hsBody h2'); if(!h) return false; const t=h.textContent; return !/^(Food safety problem|Shopping put away|4-weekly food safety review|Read and sign)/.test(t); }
+function hsOvNeedsElevation(){ const h=document.querySelector('#hsBody h2'); if(!h) return false; const t=h.textContent; return !/^(Food safety problem|Shopping put away|4-weekly food safety review|Read and sign|Choking response drill)/.test(t); }
 
 // ── sync helpers ──
 function hsMergeRemote(rd){
