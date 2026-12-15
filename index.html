@@ -101,6 +101,10 @@
   .child-card.in{background:linear-gradient(135deg,#c8e6d5 0%,#a8d6be 100%);border-color:var(--forest);box-shadow:0 3px 10px rgba(26,122,74,0.25)}
   .child-card.in .child-name{color:var(--forest);font-weight:800}
   .child-card.in::before{height:5px;background:var(--forest)}
+  .child-card.atschool{background:#FFF6E8;border-color:#E0871A;box-shadow:0 0 0 3px rgba(224,135,26,0.18),0 3px 10px rgba(224,135,26,0.22)}
+  .child-card.atschool .child-name{color:#A85D00;font-weight:800}
+  .child-card.atschool::before{height:5px;background:#E0871A}
+  .badge-school{background:#E0871A;color:#fff}
   .child-card.override{border-style:dashed;border-color:var(--gold)}
   .child-card:active{transform:scale(0.95)}
   .child-avatar{width:42px;height:42px;border-radius:50%;margin:3px auto 7px;display:flex;align-items:center;justify-content:center;font-size:20px}
@@ -701,7 +705,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-a</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-c</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -2675,7 +2679,7 @@ function fireLoadSaved(d){
 // suppliers, risk assessments and milk records all come from the private data.
 // Each record carries .at so the newest copy wins when devices sync.
 // ════════════════════════════════════════════════
-let sfbb = { methods:{}, certs:{}, suppliers:{}, problems:{}, deliveries:{}, reviews:{}, milk:{}, settings:{at:0} };
+let sfbb = { methods:{}, certs:{}, suppliers:{}, problems:{}, deliveries:{}, reviews:{}, milk:{}, chokingDrills:{}, settings:{at:0} };
 let riskAssessments = {}; // [id] = RA (see raSave)
 
 const SFBB_SECTIONS = ['Cross-contamination','Cleaning','Chilling','Cooking','Babies and young children','Management'];
@@ -2827,12 +2831,131 @@ function renderHsStaffBar(){
   const due = sfbbReviewDueOn(), dow = new Date().getDay();
   if(due && due<=dk(today0()) && dow>=1 && dow<=5) cards.push(`<div class="fire-card"><span>The <b>4-weekly food safety review</b> is due.</span><button onclick="sfbbOpenReview()">Do review</button></div>`);
   if(hsAnyUnread()) cards.push(`<div class="fire-card"><span>Safe methods or risk assessments are waiting to be <b>read and signed</b>.</span><button onclick="hsOpenReadSign()">Read and sign</button></div>`);
+  const ck = chokingDueInfo();
+  if(ck.due) cards.push(`<div class="fire-card"><span>A <b>choking response drill</b> is ${ck.ever?'due':'due (none recorded yet)'}.</span><button onclick="chokingOpenDrill()">Do a drill</button></div>`);
   box.innerHTML = cards.join('') + `
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
       <button class="hs-door" onclick="sfbbOpenProblem()">⚠ Food safety problem</button>
       <button class="hs-door" onclick="sfbbOpenDelivery()">🛒 Shopping put away</button>
       <button class="hs-door" onclick="hsOpenReadSign()">📖 Read and sign</button>
+      <button class="hs-door" onclick="chokingOpenDrill()">🫁 Choking drill</button>
     </div>`;
+}
+
+/* ───────── Choking response practice drill ─────────
+   A tabletop rehearsal every half term (and when a new adult starts).
+   Staff walk through roles, time how long to the 999 call, and note what to improve. */
+const CHOKING_SCENARIOS = [
+  'Lunch. A baby in a highchair goes quiet, cannot cry and is turning pale.',
+  'Morning snack. A toddler is coughing hard and red in the face after a piece of fruit (gagging or choking?).',
+  'Play room. A child puts a small toy part in their mouth and suddenly cannot breathe or speak.',
+  'Garden. A child who was choking goes floppy and stops responding.',
+  'Lunch, with only two adults in the room. Who does what?'
+];
+const CHOKING_INTERVAL_DAYS = 42; // about every half term
+
+function chokingList(){ return hsList('chokingDrills').sort((a,b)=>((b.date||'')).localeCompare(a.date||'')); }
+function chokingLastDate(){ const l=chokingList(); return l.length?l[0].date:''; }
+function chokingDueInfo(){
+  const last = chokingLastDate();
+  if(!last) return {due:true, ever:false, nextDate:dk(today0())};
+  const d = new Date(last+'T00:00:00'); d.setDate(d.getDate()+CHOKING_INTERVAL_DAYS);
+  const next = dk(d);
+  return {due: dk(today0())>=next, ever:true, nextDate:next, lastDate:last};
+}
+
+function chokingGuideHtml(){
+  return `<div id="ckGuide" style="display:none;background:var(--cream);border-radius:11px;padding:12px 14px;margin:10px 0;font-size:12.5px;line-height:1.5;color:var(--bark)">
+    <b style="color:var(--forest)">Gagging (normal) vs choking (act now)</b>
+    <div style="margin:4px 0 8px">Gagging is noisy: coughing, spluttering, red in the face, still breathing. Stay close and let them work it out. Choking is silent or only a weak or high-pitched noise, pale or blue lips, cannot breathe, cry or speak. Start back blows straight away and shout for help.</div>
+    <b style="color:var(--forest)">If the cough is not working</b>
+    <div style="margin:4px 0 8px">Baby under 1: shout for help, up to 5 back blows (face down along your thigh), then up to 5 chest thrusts (face up), repeat until it clears or they become unresponsive. Never abdominal thrusts on a baby.<br>Child over 1: shout for help, up to 5 back blows leaning forward, then up to 5 abdominal thrusts, repeat. Never do blind finger sweeps.</div>
+    <b style="color:var(--forest)">If they become unresponsive</b>
+    <div style="margin:4px 0 8px">Make sure 999 is called and on speaker. Start CPR as taught on your paediatric first aid course, beginning with 5 rescue breaths. Keep going until the paramedics take over.</div>
+    <b style="color:var(--forest)">Roles</b>
+    <div style="margin:4px 0 8px">Responder: nearest adult, starts back blows, does not stop to phone. Caller: rings 999 on speaker, says "a child is choking", gives the address, follows the call handler. Children: takes the other children to another room. Door: watches for the ambulance and brings paramedics in.</div>
+    <b style="color:var(--forest)">After any choking incident</b>
+    <div style="margin:4px 0 0">Any child who had back blows or thrusts must be checked by a doctor or paramedic, even if they seem fine. Tell the parent the same day. Record it in the accident record, including near misses. Notify Ofsted of any serious accident as soon as possible, within 14 days. Update the child's Eating and Weaning Stage Record if needed.</div>
+  </div>`;
+}
+
+function chokingOpenDrill(){
+  const info = chokingDueInfo();
+  const dueLine = info.ever
+    ? `Last drill ${fmtUK(new Date(info.lastDate+'T00:00:00'))}. ${info.due?'<b style="color:#A13A2A">Next one is due.</b>':'Next due '+fmtUK(new Date(info.nextDate+'T00:00:00'))+'.'}`
+    : 'No drill recorded yet. Every adult takes part when they start and then every half term.';
+  const now = new Date();
+  document.getElementById('hsBody').innerHTML = `
+    <h2>Choking response drill</h2>
+    <div class="fm-sub">${dueLine}</div>
+    <button class="hs-door" style="margin:2px 0 4px" onclick="chokingToggleGuide()">📖 Show / hide the quick guide</button>
+    ${chokingGuideHtml()}
+    <div style="border-top:1px solid #e7e0d4;margin:10px 0 6px"></div>
+    <b style="color:var(--forest);font-size:13px">Record a drill</b>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
+      <div><label class="af-label">Date</label><input class="af-input" type="date" id="ckDate" value="${dk(now)}"></div>
+      <div><label class="af-label">Time to the 999 call</label><input class="af-input" type="text" id="ckSecs" placeholder="e.g. 0:45"></div>
+    </div>
+    <label class="af-label">Scenario practised</label>
+    <select class="af-select" id="ckScen"><option value="">Choose</option>${CHOKING_SCENARIOS.map((s,i)=>`<option value="${fEsc(s)}">${i+1}. ${fEsc(s)}</option>`).join('')}<option value="__other">Another scenario</option></select>
+    <input class="af-input" id="ckScenOther" placeholder="Describe the scenario" style="display:none;margin-top:6px">
+    ${hsTA('ckTook','Who took part','First names of everyone who practised','')}
+    ${hsTA('ckWell','What went well, and what to do differently','','')}
+    <button class="fire-big fire-go" style="margin-top:14px" onclick="chokingSaveDrill()">Sign and save</button>
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Close</button>
+    ${chokingLogHtml()}`;
+  const sc = document.getElementById('ckScen');
+  if(sc) sc.onchange = () => { const o=document.getElementById('ckScenOther'); if(o) o.style.display = sc.value==='__other'?'block':'none'; };
+  fireOpenOv('hsOv');
+}
+function chokingToggleGuide(){ const g=document.getElementById('ckGuide'); if(g) g.style.display = g.style.display==='none'?'block':'none'; }
+
+function chokingSaveDrill(){
+  let scen = hsVal('ckScen'); if(scen==='__other') scen = hsVal('ckScenOther');
+  const f = {date:hsVal('ckDate'), secs:hsVal('ckSecs'), scenario:scen, took:hsVal('ckTook'), well:hsVal('ckWell')};
+  const miss=[]; if(!f.date) miss.push('the date'); if(!f.scenario) miss.push('the scenario'); if(!f.took) miss.push('who took part');
+  if(miss.length){ alert('Please add '+miss.join(', ')+'.'); return; }
+  fireAskSign('Sign this drill record','Choose your name and enter your own sign-in PIN. You are recording this as the person who led it.', staffId=>{
+    const rec = Object.assign({id:hsId('ck'), by:staffId, byName:hsStaffName(staffId), signedAt:Date.now(), comments:[]}, f);
+    rec.status = hsIsApprentice(staffId) ? 'submitted' : 'recorded';
+    hsTouch('chokingDrills', rec); fireCloseOv('hsOv'); renderAll();
+    showFlash(rec.status==='submitted'?'✓ Saved and sent for approval':'✓ Choking drill recorded');
+  });
+}
+
+function chokingLogHtml(){
+  const list = chokingList(); if(!list.length) return '';
+  const rows = list.slice(0,10).map(r=>{
+    const st = r.status==='submitted'?'<span style="color:#A13A2A">awaiting approval</span>':r.status==='approved'?'approved':'recorded';
+    const appr = (managerMode && r.status==='submitted') ? ` · <span onclick="chokingApprove('${r.id}')" style="color:var(--forest);text-decoration:underline;cursor:pointer">approve</span>` : '';
+    const del = managerMode ? ` · <span onclick="chokingDelete('${r.id}')" style="color:#A13A2A;text-decoration:underline;cursor:pointer">delete</span>` : '';
+    return `<div style="padding:8px 0;border-bottom:1px solid #eee;font-size:12px">
+      <b>${fmtUK(new Date(r.date+'T00:00:00'))}</b> · ${fEsc((r.scenario||'').slice(0,60))}${(r.scenario||'').length>60?'…':''}<br>
+      <span style="color:var(--moss)">Led by ${fEsc(r.byName||'')}${r.secs?' · 999 in '+fEsc(r.secs):''} · took part: ${fEsc(r.took||'')}</span><br>
+      <span style="color:var(--bark)">${st}${appr}${del}</span></div>`;
+  }).join('');
+  return `<div style="border-top:1px solid #e7e0d4;margin:16px 0 6px"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <b style="color:var(--forest);font-size:13px">Recent drills</b>
+      <button class="hs-door" style="padding:6px 10px" onclick="chokingExportLogPDF()">Log (PDF)</button>
+    </div>${rows}`;
+}
+function chokingApprove(id){ const r=sfbb.chokingDrills[id]; if(!r||!managerMode) return; r.status='approved'; hsTouch('chokingDrills', r); renderAll(); chokingOpenDrill(); showFlash('✓ Approved'); }
+function chokingDelete(id){ const r=sfbb.chokingDrills[id]; if(!r||!managerMode) return; if(!confirm('Delete this choking drill record? It is removed for good.')) return; r.deleted=true; hsTouch('chokingDrills', r); renderAll(); chokingOpenDrill(); showFlash('Record deleted'); }
+
+function chokingExportLogPDF(){
+  if(!window.jspdf){ alert('PDF library not loaded. Check the internet connection and refresh (Ctrl+F5).'); return; }
+  const list = chokingList().slice().reverse();
+  const rows = list.map(r=>[fmtUK(new Date(r.date+'T00:00:00')), r.scenario||'', r.took||'', r.secs||'', r.well||'', r.byName||'', r.status==='approved'?'Approved':r.status==='submitted'?'Awaiting':'Recorded']);
+  const {jsPDF}=window.jspdf; const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+  pdfHeader(doc,'Choking Response Drill Log', rows.length+' record'+(rows.length!==1?'s':''));
+  doc.autoTable({ startY:44, head:[['Date','Scenario','Who took part','999 time','What went well / to improve','Led by','Status']],
+    body: rows.length?rows:[['','No drills recorded yet','','','','','']],
+    styles:{fontSize:8,cellPadding:2,lineColor:[204,204,204],lineWidth:0.1,textColor:[40,40,40]},
+    headStyles:{fillColor:[232,241,236],textColor:[26,122,74],fontStyle:'bold'}, alternateRowStyles:{fillColor:[247,243,236]},
+    columnStyles:{1:{cellWidth:50},4:{cellWidth:60}}, margin:{left:12,right:12}, didDrawPage:()=>pdfFooter(doc) });
+  doc.save('LP Choking Drill Log.pdf');
+  showFlash('\u{1F4C4} Choking drill log PDF generated');
 }
 
 // ── food safety problems (fridge failed, freezer left open, food thrown away) ──
@@ -3591,7 +3714,7 @@ function hsMergeRemote(rd){
   });
 }
 function hsLoadSaved(d){
-  if(d.sfbb){ const blank={ methods:{}, certs:{}, suppliers:{}, problems:{}, deliveries:{}, reviews:{}, milk:{}, settings:{at:0} }; sfbb = Object.assign(blank, d.sfbb); }
+  if(d.sfbb){ const blank={ methods:{}, certs:{}, suppliers:{}, problems:{}, deliveries:{}, reviews:{}, milk:{}, chokingDrills:{}, settings:{at:0} }; sfbb = Object.assign(blank, d.sfbb); if(!sfbb.chokingDrills) sfbb.chokingDrills={}; }
   if(d.riskAssessments) riskAssessments = d.riskAssessments;
 }
 
@@ -4221,11 +4344,14 @@ function renderChildren(){
           ${badge}
         </div>`;
       }
-      return`<div class="child-card ${att.signedIn?'in':''} ${ov==='add'?'override':''}" onclick="openPin('child','${c.id}')">
+      const atSchool = childAtSchool(c);
+      return`<div class="child-card ${att.signedIn?'in':''} ${atSchool?'atschool':''} ${ov==='add'?'override':''}" onclick="openPin('child','${c.id}')">
         ${hasExtra&&elevated()?'<div class="early-flag"></div>':''}
         <div class="child-avatar" style="background:${c.color}">${c.emoji}</div>
         <div class="child-name">${c.name}</div>
-        <span class="child-badge ${att.signedIn?'badge-in':'badge-out'}">${att.signedIn?'In':'Out'}</span>
+        ${atSchool
+          ? `<span class="child-badge badge-school">🏫 At school · collect</span>`
+          : `<span class="child-badge ${att.signedIn?'badge-in':'badge-out'}">${att.signedIn?'In':'Out'}</span>`}
         ${elevated()&&attSessions(att).length?`<div class="child-time">${attSessions(att).map(s=>`in ${s.in}${s.out?' · out '+s.out:''}`).join('<br>')}</div>`:''}
       </div>`;
     }).join('')}</div>`;
@@ -6324,6 +6450,24 @@ function afterSchoolToday(c, d){
   return false;
 }
 
+// Is this school child currently AT SCHOOL right now, i.e. dropped off and still
+// to be collected back? Used to flag "due collection from school" on the register
+// so staff can see who to fetch even when the manager is not there. Only meaningful
+// for today's live view, on a weekday in term time.
+function childAtSchool(c){
+  if(!c || !c.schoolRun) return false;
+  const now = new Date();
+  if(dk(viewDate) !== dk(now)) return false;              // only on today's live register
+  if(now.getDay()===0 || now.getDay()===6 || !isTerm(now)) return false;
+  if(!childScheduledToday(c,viewDate) || !afterSchoolToday(c,viewDate)) return false;
+  if(getCollected(viewDate)[c.id]) return false;          // parent is collecting from school directly
+  const att = getAtt(c.id,viewDate);
+  if(att.signedIn) return false;                           // in the setting now, not at school
+  if(att.signInTime && pm(att.signInTime) >= 14*60) return false; // already came back this afternoon
+  const nowMins = now.getHours()*60 + now.getMinutes();
+  return nowMins >= 8*60+55;                               // school has started; they are out at school
+}
+
 function schoolRunTick() {
   const now = new Date();
   const todayKey = dk(now);
@@ -6394,6 +6538,9 @@ function schoolRunTick() {
       if(anySignedIn && nowMins < 16*60) showFlash('🏫 Afternoon — children signed in at 15:25');
     }
   }
+  // Keep the "at school · collect" markers on the register fresh, even for children
+  // with no morning session at the setting (nothing above would have re-rendered them).
+  try { renderChildren(); } catch(e) {}
 }
 
 // Run every 30 seconds and once shortly after load to catch up
