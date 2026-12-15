@@ -706,7 +706,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-f</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-g</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -2900,6 +2900,7 @@ function chokingOpenDrill(){
   document.getElementById('hsBody').innerHTML = `
     <h2>Choking response drill</h2>
     <div class="fm-sub">${dueLine}</div>
+    ${chokingLogHtml()}
     <button class="hs-door" style="margin:2px 0 4px" onclick="chokingToggleGuide()">📖 Show / hide the quick guide</button>
     ${chokingGuideHtml()}
     <div style="border-top:1px solid #e7e0d4;margin:10px 0 6px"></div>
@@ -2914,8 +2915,7 @@ function chokingOpenDrill(){
     ${hsTA('ckTook','Who took part','First names of everyone who practised','')}
     ${hsTA('ckWell','What went well, and what to do differently','','')}
     <button class="fire-big fire-go" style="margin-top:14px" onclick="chokingSaveDrill()">Sign and save</button>
-    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Close</button>
-    ${chokingLogHtml()}`;
+    <button class="fire-big fire-cx" onclick="fireCloseOv('hsOv')">Close</button>`;
   const sc = document.getElementById('ckScen');
   if(sc) sc.onchange = () => { const o=document.getElementById('ckScenOther'); if(o) o.style.display = sc.value==='__other'?'block':'none'; };
   fireOpenOv('hsOv');
