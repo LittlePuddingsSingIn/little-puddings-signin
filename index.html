@@ -707,7 +707,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-l</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-m</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -8161,7 +8161,26 @@ function renderAll(){
   renderHsStaffBar();
   ['sfbb','ra'].forEach(t=>{ if(currentTab!==t) return; const b=document.getElementById(t+'TabBody'); if(!(document.activeElement && b && b.contains(document.activeElement))) (t==='sfbb'?renderSfbbTab:renderRaTab)(); });
   if(currentTab==='fire'){ const fb=document.getElementById('fireTabBody'); if(!(document.activeElement && fb && fb.contains(document.activeElement))) renderFireTab(); }
+  if(typeof lpPaintNudge==='function') requestAnimationFrame(lpPaintNudge);
 }
+
+/* ── Compositor paint nudge ──────────────────────────────────────────
+   On the big Samsung tablet in landscape, a fresh render can leave the
+   content laid out but unpainted until something forces a redraw (a
+   rotation, or signing in). Tearing down and rebuilding the content's
+   own graphics layer forces that redraw. Harmless elsewhere. */
+function lpPaintNudge(){
+  try{
+    var m=document.querySelector('.main'); if(!m) return;
+    m.style.transform='none';
+    void m.offsetHeight;                 // drop the layer, force relayout
+    m.style.transform='translateZ(0)';   // rebuild the layer -> fresh paint
+  }catch(e){}
+}
+window.addEventListener('orientationchange', function(){ setTimeout(lpPaintNudge,80); setTimeout(lpPaintNudge,350); setTimeout(lpPaintNudge,800); });
+window.addEventListener('resize', function(){ setTimeout(lpPaintNudge,120); });
+window.addEventListener('load', function(){ [120,400,900,1600].forEach(function(t){ setTimeout(lpPaintNudge,t); }); });
+document.addEventListener('visibilitychange', function(){ if(!document.hidden) setTimeout(lpPaintNudge,120); });
 
 // PINs start as "default" so parents and staff will be prompted to set their own
 // personal PIN on first use. Once set, pinCustomised persists via OneDrive sync.
