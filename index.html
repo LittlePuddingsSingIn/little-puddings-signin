@@ -212,8 +212,8 @@
   .add-btn{background:var(--forest);color:var(--gold-light);border:none;border-radius:9px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer;width:100%;margin-top:8px}
 
   /* PHONE VIEW */
-  .phone-ov{position:fixed;inset:0;background:var(--forest-dark);z-index:300;overflow-y:auto;background-image:radial-gradient(ellipse at top,#2C4A3E 0%,transparent 60%);opacity:0;pointer-events:none;transition:opacity 0.25s}
-  .phone-ov.vis{opacity:1;pointer-events:all}
+  .phone-ov{position:fixed;inset:0;background:var(--forest-dark);z-index:300;overflow-y:auto;background-image:radial-gradient(ellipse at top,#2C4A3E 0%,transparent 60%);opacity:0;visibility:hidden;pointer-events:none;transition:opacity 0.25s,visibility 0.25s}
+  .phone-ov.vis{opacity:1;visibility:visible;pointer-events:all}
   .phone-hdr{background:var(--cream);padding:14px 18px;display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid var(--gold);position:sticky;top:0;z-index:10}
   .phone-hdr h2{font-family:'Playfair Display',serif;font-size:18px;color:var(--forest)}
   .phone-hdr .psub{font-size:10px;color:var(--moss);letter-spacing:1px;text-transform:uppercase}
@@ -228,8 +228,8 @@
   .phone-detail{font-size:10px;color:rgba(255,255,255,0.45)}
 
   /* MODALS */
-  .overlay{position:fixed;inset:0;background:rgba(15,32,24,0.93);display:flex;align-items:center;justify-content:center;z-index:200;padding:16px;backdrop-filter:blur(8px);opacity:0;pointer-events:none;transition:opacity 0.22s}
-  .overlay.vis{opacity:1;pointer-events:all}
+  .overlay{position:fixed;inset:0;background:rgba(15,32,24,0.93);display:flex;align-items:center;justify-content:center;z-index:200;padding:16px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 0.22s,visibility 0.22s}
+  .overlay.vis{opacity:1;visibility:visible;pointer-events:all}
   .pin-modal{background:var(--cream);border-radius:22px;padding:26px 22px;width:100%;max-width:320px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,0.55);border-top:6px solid var(--gold);transform:translateY(18px);transition:transform 0.22s}
   .overlay.vis .pin-modal{transform:translateY(0)}
   .act-modal{background:var(--cream);border-radius:22px;padding:26px 22px;width:100%;max-width:320px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,0.5);border-top:6px solid var(--gold);transform:translateY(18px);transition:transform 0.22s}
@@ -707,7 +707,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-m</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-n</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
