@@ -707,7 +707,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-j</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-k</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -8202,6 +8202,36 @@ initMSAL().then(()=>{ updateConnStatus(); renderAll(); });
   document.addEventListener('visibilitychange', function(){ if(!document.hidden) setTimeout(lpForceRepaint,150); });
   // also nudge shortly after this script runs, for a tab opened straight into landscape
   [200,700].forEach(function(t){ setTimeout(lpForceRepaint,t); });
+})();
+
+/* ── Diagnostic readout (temporary) ─────────────────────────────────
+   Prints what the device reports so a real-device layout/paint problem
+   can be measured instead of guessed. Remove once resolved. */
+(function(){
+  var box=document.createElement('div');
+  box.id='lpDiag';
+  box.style.cssText='position:fixed;top:90px;left:10px;z-index:99999;background:#fff;color:#111;'
+    +'font:16px/1.5 monospace;padding:10px 12px;border:3px solid #A13A2A;border-radius:8px;'
+    +'max-width:92vw;white-space:pre-wrap;box-shadow:0 4px 18px rgba(0,0,0,.4)';
+  function rc(el){ if(!el) return 'n/a'; var r=el.getBoundingClientRect(); return Math.round(r.top)+'/'+Math.round(r.height); }
+  function upd(){
+    var vv=window.visualViewport||{width:0,height:0,scale:1};
+    var sb=document.querySelector('.status-bar'), tb=document.getElementById('tabBar'),
+        mn=document.querySelector('.main'), hd=document.querySelector('.header'),
+        first=document.querySelector('#eySection, #panel-children');
+    box.textContent=
+      'BUILD 15Dec-k  (send me this box)\n'
+      +'inner '+window.innerWidth+' x '+window.innerHeight+'\n'
+      +'client '+document.documentElement.clientWidth+' x '+document.documentElement.clientHeight+'\n'
+      +'visualVP '+Math.round(vv.width)+' x '+Math.round(vv.height)+'  scale '+(vv.scale||1).toFixed(2)+'  dpr '+window.devicePixelRatio+'\n'
+      +'scrollY '+Math.round(window.scrollY)+'  bodyH '+document.body.offsetHeight+'  bodyScrollH '+document.body.scrollHeight+'\n'
+      +'top/height  header '+rc(hd)+'  main '+rc(mn)+'\n'
+      +'status '+rc(sb)+'  tabs '+rc(tb)+'  firstPanel '+rc(first);
+  }
+  function boot(){ if(!document.body){return setTimeout(boot,50);} document.body.appendChild(box); upd();
+    window.addEventListener('resize',upd); window.addEventListener('scroll',upd,{passive:true});
+    window.addEventListener('orientationchange',function(){setTimeout(upd,300);}); setInterval(upd,1000); }
+  boot();
 })();
 </script>
 </body>
