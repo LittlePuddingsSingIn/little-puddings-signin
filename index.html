@@ -707,7 +707,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 15Dec-n</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 28Dec-a</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -1366,7 +1366,8 @@ async function syncWithOneDrive() {
         Object.keys(remoteData.overtime).forEach(sid => {
           if (!overtime[sid]) overtime[sid] = {};
           Object.keys(remoteData.overtime[sid]).forEach(dkk => {
-            if (!overtime[sid][dkk]) overtime[sid][dkk] = remoteData.overtime[sid][dkk];
+            const lo=overtime[sid][dkk], ro=remoteData.overtime[sid][dkk];   // newest decision wins
+            if (!lo || ((ro&&ro.at)||0) > (lo.at||0)) overtime[sid][dkk] = ro;
           });
         });
       }
@@ -5210,6 +5211,17 @@ function round15(hrs){ return Math.round(hrs*4)/4; }
 // buffer for clocking a moment out). Genuine lateness/early leaving beyond it still shows.
 const LATE_EARLY_GRACE = 10;
 
+// The owner often works while the setting is closed (closure/annual leave or bank
+// holiday). The leave entry stays, but any hours clocked count as they do at a weekend.
+// Sick, unpaid and lieu days are not included, and other staff are not affected.
+function ownerClosedDay(staffId, d){
+  const s = STAFF.find(x=>x.id===staffId);
+  if(!s || !s.isOwner) return false;
+  const man = getTs(staffId, d);
+  if(man && man.type!=='worked') return man.type==='annual' || man.type==='bank';
+  return isBankHoliday(d);
+}
+
 function calcWorkedHours(staffId, d) {
   const log = getSLog(staffId, d);
   // Sum every completed session (supports leaving and returning during the day).
@@ -5319,7 +5331,7 @@ function computeLieu(staffId, refDate){
     let man = (timesheet[staffId] && timesheet[staffId][k]) ? timesheet[staffId][k] : null;
     if (man && man.deleted) man = null;
     let workedHrs = 0, isLeaveDay = false;
-    if (man) {
+    if (man && !ownerClosedDay(staffId, cur)) {
       if (man.type === 'worked') workedHrs = man.hours || 0;
       else { isLeaveDay = true; if (man.type === 'lieu') takenMin += (man.hours || 0) * 60; }
     } else {
@@ -5396,7 +5408,7 @@ function getYearTotals(staffId, refDate) {
       const aDate = new Date(dkk);
       if (aDate >= fyStart && aDate <= fyEnd) {
         // Only count if there's no manual override for this day
-        if (!timesheet[staffId] || !timesheet[staffId][dkk]) {
+        if (!timesheet[staffId] || !timesheet[staffId][dkk] || (getTs(staffId, aDate) && ownerClosedDay(staffId, aDate))) {
           const hrs = calcWorkedHours(staffId, aDate);
           worked += hrs;
         }
@@ -5433,7 +5445,7 @@ function getMonthTotals(staffId, refDate) {
     Object.keys(staffLog[staffId]).forEach(dkk => {
       const aDate = new Date(dkk);
       if (aDate >= monthStart && aDate <= monthEnd) {
-        if (!timesheet[staffId] || !timesheet[staffId][dkk]) {
+        if (!timesheet[staffId] || !timesheet[staffId][dkk] || (getTs(staffId, aDate) && ownerClosedDay(staffId, aDate))) {
           worked += calcWorkedHours(staffId, aDate);
         }
       }
@@ -5531,6 +5543,9 @@ function openStaffDetail(staffId) {
     const log = staffLog[staffId] ? staffLog[staffId][dkk] : null;
     if (manual && !manual.deleted) {
       entries.push({date: new Date(d), type: manual.type, hours: manual.hours, note: manual.note});
+      if (manual.type!=='worked' && log && log.clockInTime && ownerClosedDay(staffId, d)) {
+        entries.push({date: new Date(d), type: 'worked', hours: calcWorkedHours(staffId, d), clockIn: log.clockInTime, clockOut: log.clockOutTime, note: 'while closed', sessionsStr: sessionsString(staffId, d)});
+      }
     } else if (!manual && log && log.clockInTime) {
       const hrs = calcWorkedHours(staffId, d);
       entries.push({date: new Date(d), type: 'worked', hours: hrs, clockIn: log.clockInTime, clockOut: log.clockOutTime, late: log.lateInMins, sessionsStr: sessionsString(staffId, d)});
@@ -6730,9 +6745,11 @@ function staffPeriodRows(staffId, from, to){
       note=(LEAVE_TYPES[man.type]?LEAVE_TYPES[man.type].label:man.type)+(man.note?' — '+man.note:'');
       if(man.type==='worked') worked=man.hours||0;
     }
-    if(hasLog && (!man || man.type==='worked')){
+    const closedWork = hasLog && ownerClosedDay(staffId,d);
+    if(hasLog && (!man || man.type==='worked' || closedWork)){
       const w=calcWorkedHours(staffId,d);
       worked=(man&&man.type==='worked')?man.hours:w;
+      if(closedWork && w>0) note=(note?note+' · ':'')+'Worked while closed';
     }
     worked = round15(worked); // nearest quarter hour for cleaner payroll figures
     const le = staffLateEarly(staffId, d);
@@ -7153,6 +7170,7 @@ function drawPaySheet(doc, staffId){
     if(man && man.type && man.type!=='worked'){
       let label = REASON_LABEL[man.type] || 'Off';
       if(man.note && /closed/i.test(man.note)) label='Setting closed';
+      if(ownerClosedDay(s.id,d) && calcWorkedHours(s.id,d)>0) label+=' (worked)';
       dayRows.push([fmtUK(d), DAYS[d.getDay()].slice(0,3), label]);
       daysOut++;
     } else if(scheduled){
@@ -7388,10 +7406,23 @@ function downloadAllStaffTimesheets(){
 const OT_MIN_MINUTES = 15; // ignore anything under this, to avoid noise from a few minutes
 
 function getOT(staffId, d){ const k=dk(d); return (overtime[staffId]&&overtime[staffId][k])?overtime[staffId][k]:null; }
-function setOT(staffId, d, val){ const k=dk(d); if(!overtime[staffId])overtime[staffId]={}; if(val===null) delete overtime[staffId][k]; else overtime[staffId][k]=val; markDirty(); }
+function setOT(staffId, d, val){ const k=dk(d); if(val) val={...val, at:Date.now()}; if(!overtime[staffId])overtime[staffId]={}; if(val===null) delete overtime[staffId][k]; else overtime[staffId][k]=val; markDirty(); }
 
 // Returns {candidates:[], approved:[], approvedHours} for a staff member in a period
+// Overtime approved after that month's payroll has already gone can be marked "pay next
+// month" (rec.carry). It then leaves its own month and is added to the following one.
 function overtimeFor(staffId, from, to){
+  const ot = overtimeForPeriod(staffId, from, to);
+  const isCarried = a => { const rec=getOT(staffId, a.date); return !!(rec && rec.carry); };
+  ot.moved = ot.approved.filter(isCarried);
+  ot.approved = ot.approved.filter(a=>!isCarried(a));
+  const t = new Date(to);
+  const prevTo = new Date(t.getFullYear(), t.getMonth()-1, 28), prevFrom = new Date(t.getFullYear(), t.getMonth()-2, 29);
+  overtimeForPeriod(staffId, prevFrom, prevTo).approved.filter(isCarried).forEach(a=>ot.approved.push({...a, note:"from last month's pay", carriedIn:true}));
+  ot.approvedHours = ot.approved.reduce((n,a)=>n+a.hours,0);
+  return ot;
+}
+function overtimeForPeriod(staffId, from, to){
   const s = STAFF.find(x=>x.id===staffId);
   const candidates=[], approved=[]; let approvedHours=0;
   if(!s) return {candidates, approved, approvedHours};
@@ -7408,23 +7439,24 @@ function overtimeFor(staffId, from, to){
       const k=dk(d);
       let man = timesheet[staffId] && timesheet[staffId][k];
       if (man && man.deleted) man = null;
-      if(man && man.type!=='worked') return;               // a leave/sick day
+      const closed = ownerClosedDay(staffId, d);
+      if(man && man.type!=='worked' && !closed) return;    // sick, unpaid or lieu day
       const worked = calcWorkedHours(staffId, d);           // sums all sessions
       if(worked<=0) return;
       const dow = d.getDay();
       const isWeekend = (dow===0 || dow===6);
       let extra = 0;
-      if(isWeekend) extra = worked;                         // all weekend time is overtime
+      if(isWeekend || closed) extra = worked;               // all weekend and closed-day time is overtime
       else if(worked > 10.25) extra = worked - 10.25;       // weekday time above 10h 15m
       if(extra <= 0) return;
       const rec = getOT(staffId, d);
       if(rec && rec.status==='dismissed') return;
       if(rec && rec.status==='approved'){
-        approved.push({date:d, hours:rec.hours, note:rec.note||(isWeekend?'Weekend work':'Over 10h 15m'), extraMins:rec.hours*60, sched:!isWeekend});
+        approved.push({date:d, hours:rec.hours, note:rec.note||(isWeekend?'Weekend work':closed?'Worked while closed':'Over 10h 15m'), extraMins:rec.hours*60, sched:!isWeekend});
         approvedHours += rec.hours; return;
       }
-      candidates.push({date:d, hours:round15(extra*60/60), extraMins:extra*60, sched:!isWeekend,
-                       note:isWeekend?'Weekend work':'Over 10h 15m', workedMins:worked*60,
+      candidates.push({date:d, hours:round15(extra*60/60), extraMins:extra*60, sched:!isWeekend && !closed, closed, schedMins:615,
+                       note:isWeekend?'Weekend work':closed?'Worked while closed':'Over 10h 15m', workedMins:worked*60,
                        in:sessionsString(staffId,d), out:''});
     });
     // Also include any overtime she added by hand.
@@ -7490,9 +7522,16 @@ function dismissOT(staffId, dateKey){
 }
 function unapproveOT(staffId, dateKey){
   const d = parseDInput(dateKey);
-  setOT(staffId, d, null);
+  setOT(staffId, d, {hours:0, status:'none', note:''});   // kept, so a sync cannot bring the approval back
   renderPayroll();
   showFlash('Overtime removed');
+}
+function carryOT(staffId, dateKey, on){
+  const d = parseDInput(dateKey), rec = getOT(staffId, d);
+  if(!rec || rec.status!=='approved') return;
+  setOT(staffId, d, {...rec, carry:!!on});
+  renderPayroll();
+  showFlash(on ? "✓ Moved to next month's pay" : '✓ Back in its own month');
 }
 function addManualOT(staffId){
   const dateVal = prompt('Overtime date (dd/mm/yyyy):', fmtUK(viewDate));
@@ -7518,7 +7557,7 @@ function renderOvertimeSection(){
   let anyCand = 0, html = '';
   STAFF.filter(s=>!s.archived).forEach(s=>{
     const ot = overtimeFor(s.id, from, to);
-    if(!ot.candidates.length && !ot.approved.length) return;
+    if(!ot.candidates.length && !ot.approved.length && !ot.moved.length) return;
     anyCand += ot.candidates.length;
     html += `<div style="background:var(--parchment);border-radius:9px;padding:10px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -7528,7 +7567,7 @@ function renderOvertimeSection(){
       ${ot.candidates.map(c=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid rgba(0,0,0,0.06)">
         <div style="font-size:11px;color:var(--bark)">
           <b style="color:var(--forest)">${fmtUK(c.date)}</b> · ${c.in}–${c.out}
-          <div style="font-size:10px">${c.sched?('scheduled '+fmtMin(c.schedMins)+', worked '+fmtMin(c.workedMins)):'extra day (not scheduled)'} → <b style="color:#A13A2A">+${fmtMin(c.extraMins)}</b></div>
+          <div style="font-size:10px">${c.closed?'worked while closed':c.sched?('scheduled '+fmtMin(c.schedMins)+', worked '+fmtMin(c.workedMins)):'extra day (not scheduled)'} → <b style="color:#A13A2A">+${fmtMin(c.extraMins)}</b></div>
         </div>
         <div style="display:flex;gap:5px;white-space:nowrap">
           <button onclick="approveOT('${s.id}','${dk(c.date)}',${c.hours})" style="padding:6px 10px;background:var(--forest);color:#fff;border:none;border-radius:7px;font-size:11px;font-weight:700;cursor:pointer">✓ Approve</button>
@@ -7537,7 +7576,12 @@ function renderOvertimeSection(){
       </div>`).join('')}
       ${ot.approved.map(a=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid rgba(0,0,0,0.06)">
         <div style="font-size:11px;color:var(--forest)">✓ ${fmtUK(a.date)} · <b>${fmtMin(a.hours*60)}</b> approved${a.note?' · '+a.note:''}</div>
-        <button onclick="unapproveOT('${s.id}','${dk(a.date)}')" style="background:none;border:none;color:var(--error);font-size:12px;cursor:pointer">undo</button>
+        <div style="white-space:nowrap">${a.carriedIn?'':`<button onclick="carryOT('${s.id}','${dk(a.date)}',true)" style="background:none;border:none;color:var(--forest);font-size:12px;text-decoration:underline;cursor:pointer">pay next month</button>`}
+        <button onclick="unapproveOT('${s.id}','${dk(a.date)}')" style="background:none;border:none;color:var(--error);font-size:12px;cursor:pointer">undo</button></div>
+      </div>`).join('')}
+      ${ot.moved.map(a=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid rgba(0,0,0,0.06)">
+        <div style="font-size:11px;color:var(--moss)">→ ${fmtUK(a.date)} · <b>${fmtMin(a.hours*60)}</b> moved to next month's pay</div>
+        <button onclick="carryOT('${s.id}','${dk(a.date)}',false)" style="background:none;border:none;color:var(--error);font-size:12px;cursor:pointer">undo</button>
       </div>`).join('')}
       <div style="margin-top:6px"><button onclick="addManualOT('${s.id}')" style="font-size:10px;padding:4px 8px;background:rgba(26,122,74,0.1);color:var(--forest);border:none;border-radius:6px;font-weight:700;cursor:pointer">+ Add overtime manually</button></div>
     </div>`;
@@ -7605,7 +7649,7 @@ function buildPayPreview(){
     sick.sort((a,b)=>a.d-b.d); unpaid.sort((a,b)=>a-b); unauth.sort((a,b)=>a-b); annual.sort((a,b)=>a-b);
     const la=leaverAfterDeduction(s.id);     // part-month leaver days (calendar month)
     const settle=leaverSettlement(s.id);     // holiday + lieu, final month
-    const otData = overtimeFor(s.id, new Date(y,m-1,1), new Date(y,m,0));
+    const otData = overtimeFor(s.id, payPreviewMonth.from, payPreviewMonth.to);   // same dates as the Payroll screen
     const otDates = otData.approved.map(a=>a.date).sort((a,b)=>a-b);
     const ups=[];
     ups.push({address:col+'6', value:s.hourlyRate, label:'Hourly rate'});
