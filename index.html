@@ -709,7 +709,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 28Dec-b</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 28Dec-d</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -922,14 +922,18 @@
       <input class="af-input" id="afInvoiceFile" type="text" placeholder="e.g. Firstname Surname - Invoice - 2026-2027.xlsx" oninput="updateInvoiceHint()">
       <div id="afInvoiceHint" style="font-size:11px;color:var(--bark);margin-top:5px;line-height:1.5"></div>
     </div>
-    <div class="af-row" id="afHealthGroup" style="display:none">
-      <div class="af-group">
+    <div class="af-row" id="afHealthGroup" style="display:none;flex-wrap:wrap">
+      <div class="af-group" style="flex:1 1 100%;grid-column:1/-1">
         <label class="af-label">Date of birth (for health records)</label>
         <input class="af-input" id="afDob" type="date">
       </div>
-      <div class="af-group">
+      <div class="af-group" style="flex:1 1 100%;grid-column:1/-1">
         <label class="af-label">Parent email (for accident copies)</label>
         <input class="af-input" id="afParentEmail" type="email" placeholder="parent@example.com">
+      </div>
+      <div class="af-group" style="flex:1 1 100%;grid-column:1/-1">
+        <label class="af-label">Second parent email (optional, gets the same copies)</label>
+        <input class="af-input" id="afParentEmail2" type="email" placeholder="leave blank if not wanted">
       </div>
     </div>
     <div class="af-group">
@@ -1493,7 +1497,7 @@ function markDirty(){ dataDirty = true; dirtySeq++; try{ hrStamp(); }catch(e){ c
 // record the newest version wins, but doses, follow-up notes and acknowledgements from
 // BOTH are always kept, so nothing written on one device can wipe out another.
 let hrSnap = {};
-const HR_STAFF = ['hsPin','hsLocked','hsMed','hsApprove','hsDSL'], HR_CHILD = ['dob','parentEmail'];
+const HR_STAFF = ['hsPin','hsLocked','hsMed','hsApprove','hsDSL'], HR_CHILD = ['dob','parentEmail','parentEmail2'];
 function hrLists(){ return [healthRecords, medications, existingInjuries, concerns]; }
 function hrKey(o){ const c={...o}; delete c.upd; return JSON.stringify(c); }
 function hrPick(p,f){ return JSON.stringify(f.map(k=>p[k]==null?null:p[k])); }
@@ -5057,7 +5061,7 @@ function openAdminForm(type, id){
     if(type==='child'){
       document.getElementById('afBilling').value=entity.billing;
       { const inv=document.getElementById('afInvoiceFile'); if(inv) inv.value=entity.invoiceFile||''; }
-      { const db=document.getElementById('afDob'); if(db) db.value=entity.dob||''; const pe=document.getElementById('afParentEmail'); if(pe) pe.value=entity.parentEmail||''; }
+      { const db=document.getElementById('afDob'); if(db) db.value=entity.dob||''; const pe=document.getElementById('afParentEmail'); if(pe) pe.value=entity.parentEmail||''; const p2=document.getElementById('afParentEmail2'); if(p2) p2.value=entity.parentEmail2||''; }
       document.getElementById('afStartTime').value=entity.cs;
       document.getElementById('afEndTime').value=entity.ce;
       document.getElementById('afTermTime').value=entity.ay===true?'false':entity.ay==='holidays'?'holidays':'true';
@@ -5244,7 +5248,7 @@ function saveAdminForm(){
       c.name=name;c.surname=surname;c.emoji=adminFormEmoji;c.type=type;c.days=adminFormDays;
       c.cs=cs;c.ce=ce;c.billing=billing;c.ay=ay;c.notes=notes;
       { const inv=document.getElementById('afInvoiceFile'); if(inv) c.invoiceFile=inv.value.trim(); }
-      { const db=document.getElementById('afDob'); if(db) c.dob=db.value; const pe=document.getElementById('afParentEmail'); if(pe) c.parentEmail=pe.value.trim(); }
+      { const db=document.getElementById('afDob'); if(db) c.dob=db.value; const pe=document.getElementById('afParentEmail'); if(pe) c.parentEmail=pe.value.trim(); const p2=document.getElementById('afParentEmail2'); if(p2) c.parentEmail2=p2.value.trim(); }
       c.startDate=document.getElementById('afStartDate').value||null;
       c.endDate=document.getElementById('afEndDate').value||null;
       const srBox=document.getElementById('afSchoolRun');
@@ -5259,6 +5263,7 @@ function saveAdminForm(){
         invoiceFile:(document.getElementById('afInvoiceFile')?document.getElementById('afInvoiceFile').value.trim():''),
         dob:(document.getElementById('afDob')?document.getElementById('afDob').value:''),
         parentEmail:(document.getElementById('afParentEmail')?document.getElementById('afParentEmail').value.trim():''),
+        parentEmail2:(document.getElementById('afParentEmail2')?document.getElementById('afParentEmail2').value.trim():''),
         schoolRun:(type==='school' && document.getElementById('afSchoolRun') && document.getElementById('afSchoolRun').checked),
         afterSchoolDays:(type==='school' && document.getElementById('afSchoolRun') && document.getElementById('afSchoolRun').checked)?[...adminFormAfterDays]:[],
         startDate:document.getElementById('afStartDate').value||null,
@@ -8562,6 +8567,32 @@ function hsInitials(c, fallback){   // used in every email: never the child's na
   const nm=c?(String(c.name||'')+' '+String(c.surname||'')):String(fallback||'');
   return nm.trim().split(/[\s-]+/).filter(Boolean).map(w=>w.charAt(0).toUpperCase()).join('')||'your child';
 }
+function hsParentList(c){   // one or two addresses, never the same one twice
+  const out=[]; [c&&c.parentEmail, c&&c.parentEmail2].join(',').split(/[,;\s]+/).filter(Boolean).forEach(a=>{ if(!out.some(b=>b.toLowerCase()===a.toLowerCase())) out.push(a); });
+  return out;
+}
+function hsParentTo(c){ return hsParentList(c).join(', '); }
+// Each parent gets their own separate email, so neither sees the other's address.
+async function hsPostMail(token, payload){
+  const list=payload.message.toRecipients[0].emailAddress.address.split(/[,;\s]+/).filter(Boolean), sent=[], failed=[]; let bad=null;
+  for(const a of list){
+    const body=JSON.stringify({...payload, message:{...payload.message, toRecipients:[{emailAddress:{address:a}}]}});
+    let resp; try{ resp=await fetch('https://graph.microsoft.com/v1.0/me/sendMail',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body}); }catch(e){ resp={status:0,text:async()=>'no connection'}; }
+    if(resp.status===202) sent.push(a); else { failed.push(a); bad=resp; }
+  }
+  return sent.length ? {status:202, sent, failed, text:async()=>''} : {status:bad?bad.status:0, sent, failed, text:async()=>bad?bad.text():''};
+}
+// After one address failed, a resend goes only to whoever has not had it.
+function hsResendTo(rec, c, sentKey){
+  const all=hsParentList(c); if(!rec.emailFailed) return all.join(', ');
+  const had=String(rec[sentKey]||'').toLowerCase().split(/[,;\s]+/); return (all.filter(a=>had.indexOf(a.toLowerCase())<0).join(', '))||all.join(', ');
+}
+function hsMarkSent(rec, isMed, resp, resend){
+  const k=isMed?'sharedTo':'emailSentTo', prev=(resend&&rec.emailFailed&&rec[k])?rec[k].split(', '):[];
+  rec[k]=prev.concat(resp.sent.filter(a=>prev.indexOf(a)<0)).join(', '); rec[isMed?'sharedAt':'emailSentAt']=hsToday()+' '+hsNow();
+  rec.emailFailed=resp.failed.join(', '); if(isMed) rec.emailDue=resp.failed.length>0;
+  markDirty(); if(odConnected) syncWithOneDrive();
+}
 function hsParentPin(c){   // the parent's copy must always be locked
   if(!c||!c.pin||String(c.pin)==='0000') throw new Error('This parent has not chosen a sign-in PIN yet, so the copy cannot be locked. Ask them to set one, then send it.');
   return String(c.pin);
@@ -8696,12 +8727,12 @@ function hsSaveAccident(){
   if(perm.approve) hsAutoSendToParent('accident', rec.id);
   HS.view='home'; hsRender();
 }
-function hsApprove(id){ const r=hsRec(id), s=hsStaff(HS.staffId); if(!r) return; r.status='confirmed'; r.approvedBy=s.name; r.emailedAt=hsToday()+' '+hsNow(); markDirty(); if(odConnected) syncWithOneDrive(); showFlash('✓ Approved. Emailing the parent…'); hsAutoSendToParent('accident', id); HS.view='home'; hsRender(); }
+function hsApprove(id){ if(hsNoPublish()) return; const r=hsRec(id), s=hsStaff(HS.staffId); if(!r) return; r.status='confirmed'; r.approvedBy=s.name; r.emailedAt=hsToday()+' '+hsNow(); markDirty(); if(odConnected) syncWithOneDrive(); showFlash('✓ Approved. Emailing the parent…'); hsAutoSendToParent('accident', id); HS.view='home'; hsRender(); }
 function hsDeleteDraft(id){ if(!confirm('Delete this draft? This cannot be undone.')) return; hsTombstone(id); const i=healthRecords.findIndex(r=>r.id===id); if(i>=0) healthRecords.splice(i,1); markDirty(); if(odConnected) syncWithOneDrive(); showFlash('Draft deleted'); HS.view='home'; hsRender(); }
 function hsAddFollowup(id){
   const r=hsRec(id), s=hsStaff(HS.staffId); const el=document.getElementById('hsFu'); if(!el||!el.value.trim()) return;
   const text=el.value.trim();
-  const doEmail = !!(document.getElementById('hsFuEmail') && document.getElementById('hsFuEmail').checked);
+  const doEmail = hsCanPublish() && !!(document.getElementById('hsFuEmail') && document.getElementById('hsFuEmail').checked);
   r.followups = r.followups || [];
   const note={by:s.name, at:hsToday()+' '+hsNow(), text:text, emailedToParent:false};
   r.followups.push(note);
@@ -8709,7 +8740,9 @@ function hsAddFollowup(id){
   if(doEmail){ hsFollowupEmail(r, text, note); } else { showFlash('Comment added'); }
   hsRender();
 }
-function hsEmailPreview(id){ HS.modalRecord=id; hsRender(); }
+function hsCanPublish(med){ const s=hsStaff(HS.staffId); if(!s) return false; const p=hsPerm(s); return !!(p.approve||(med&&p.med)); }   // who may email parents
+function hsNoPublish(med){ if(hsCanPublish(med)) return false; showFlash('Only staff signed off for this can do it. Please ask a senior.'); return true; }
+function hsEmailPreview(id){ if(hsNoPublish()) return; HS.modalRecord=id; hsRender(); }
 function hsCloseModal(){ HS.modalRecord=null; hsRender(); }
 
 /* ---- manager actions ---- */
@@ -8794,7 +8827,7 @@ function hsStaffScreen(){
         <div class="hs-card hs-stack">
           ${perm.approve?hsReviewPanel(s):''}
           ${perm.approve?`<h2>Waiting for approval</h2>${toApprove.length?toApprove.map(r=>`<div class="hs-row"><button class="hs-link" onclick="hsOpenRecord('${r.id}')">${hsEsc(r.childName)} · ${hsEsc(r.by)}</button>${hsPill('To approve','p-wait')}</div>`).join(''):'<p class="hs-small">None. Records from apprentices or bank staff appear here.</p>'}`:''}
-          ${(function(){ const un=perm.approve?healthRecords.filter(r=>r.status==='confirmed'&&!r.emailSentAt):[]; return un.length?`<h2 style="margin-top:10px;color:#A13A2A">Not emailed to the parent yet</h2>`+un.map(r=>`<div class="hs-row"><button class="hs-link" onclick="hsOpenRecord('${r.id}')">${hsEsc(r.childName)} · ${hsEsc(r.date)}${r.ref?' · '+hsEsc(r.ref):''}</button>${hsPill('Not sent','p-red')}</div>`).join('')+'<p class="hs-small">Open the record, choose View email, then Send to parent.</p>':''; })()}
+          ${(function(){ const un=perm.approve?healthRecords.filter(r=>r.status==='confirmed'&&(!r.emailSentAt||r.emailFailed)):[]; return un.length?`<h2 style="margin-top:10px;color:#A13A2A">Not emailed to the parent yet</h2>`+un.map(r=>`<div class="hs-row"><button class="hs-link" onclick="hsOpenRecord('${r.id}')">${hsEsc(r.childName)} · ${hsEsc(r.date)}${r.ref?' · '+hsEsc(r.ref):''}</button>${hsPill('Not sent','p-red')}</div>`).join('')+'<p class="hs-small">Open the record, choose View email, then Send to parent.</p>':''; })()}
           ${medications.filter(m=>m.emailDue).map(m=>`<div class="hs-row"><button class="hs-link" onclick="hsGoMedsFor('${m.childId}')">${hsEsc(m.childName)} · ${hsEsc(m.name)}: dose not emailed yet</button>${hsPill('Not sent','p-red')}</div>`).join('')}
           <h2 style="margin-top:10px">Awaiting parent acknowledgement</h2>${waiting.length?waiting.map(r=>`<div class="hs-row"><button class="hs-link" onclick="hsOpenRecord('${r.id}')">${hsEsc(r.childName)} · ${hsEsc(r.date)}${r.ref?' · '+hsEsc(r.ref):''}</button>${hsPill(r.type==='headinjury'?'Head injury':r.type==='incident'?'Incident':'Accident', r.type==='headinjury'?'p-red':'p-ok')}</div>`).join(''):'<p class="hs-small">None waiting. Acknowledged records are in the chronology (Manager / DSL area).</p>'}
           ${perm.dsl?`<button class="hs-btn" style="margin-top:12px" onclick="hsOpenMgr()">Manager / DSL area</button>`:''}
@@ -8866,7 +8899,7 @@ function hsRecordView(s){
       <dt>Written by</dt><dd>${hsEsc(r.by)}${r.byRole?' ('+hsEsc(r.byRole)+')':''}</dd>
       ${r.saw?`<dt>Who saw it</dt><dd>${hsEsc(r.saw)}${r.found?' · '+hsEsc(r.found):''} <span class="hs-small">(staff only)</span></dd>`:''}
       ${r.approvedBy?`<dt>Approved by</dt><dd>${hsEsc(r.approvedBy)}</dd>`:''}
-      ${r.emailSentAt?`<dt>Emailed to parent</dt><dd>${hsEsc(r.emailSentTo||'')} · ${hsEsc(r.emailSentAt)} <button class="hs-mini" onclick="hsEmailPreview('${r.id}')">View email</button></dd>`:(r.emailedAt?`<dt>Parent copy</dt><dd><b style="color:#A13A2A">⚠ Not emailed yet</b>${c&&c.parentEmail?' for '+hsEsc(c.parentEmail):''} <button class="hs-mini" onclick="hsEmailPreview('${r.id}')">View email</button></dd>`:'')}
+      ${r.emailSentAt?`<dt>Emailed to parent</dt><dd>${hsEsc(r.emailSentTo||'')} · ${hsEsc(r.emailSentAt)}${r.emailFailed?` <b style="color:#A13A2A">⚠ Not sent to ${hsEsc(r.emailFailed)}</b>`:''}${hsCanPublish()?` <button class="hs-mini" onclick="hsEmailPreview('${r.id}')">View email</button>`:''}</dd>`:(r.emailedAt?`<dt>Parent copy</dt><dd><b style="color:#A13A2A">⚠ Not emailed yet</b>${hsParentTo(c)?' for '+hsEsc(hsParentTo(c)):''}${hsCanPublish()?` <button class="hs-mini" onclick="hsEmailPreview('${r.id}')">View email</button>`:''}</dd>`:'')}
       ${r.parentAckAt?`<dt>Parent acknowledged</dt><dd>${hsEsc(r.parentAckAt)}</dd>`:(locked?`<dt>Parent acknowledged</dt><dd><span class="hs-small">Not yet, asked at collection</span></dd>`:'')}
     </dl>${r.marks&&r.marks.length?`<div class="hs-bmthumb">${hsFigs(r.marks,120)}<div>${hsMarksLine(r.marks)}</div></div>`:'<span class="hs-small">No body-map marks.</span>'}</div>
     <div class="hs-card hs-stack">
@@ -8874,7 +8907,7 @@ function hsRecordView(s){
       ${r.status==='awaiting'&&!perm.approve?`<button class="hs-btn warn wide" onclick="hsDeleteDraft('${r.id}')">Delete draft</button>`:''}
       ${locked?`<h2>Follow-up comments</h2>${(r.followups||[]).map(x=>`<div class="hs-fu"><span class="hs-small"><b>${hsEsc(x.by)}</b> · ${hsEsc(x.at)}${x.emailedToParent?' · <span style="color:#1A7A4A">emailed to parent</span>':''}</span><br>${hsEsc(x.text)}</div>`).join('')||'<p class="hs-small">None yet.</p>'}
         <div><label class="hs-lab">Add a follow-up comment</label><textarea id="hsFu" placeholder="Dated and signed with your name when saved"></textarea></div>
-        ${(hsFollowupEmailable(r) && c && c.parentEmail)?`<label style="display:flex;gap:8px;align-items:flex-start;font-size:14px;color:#3a3a3a;margin:2px 0"><input type="checkbox" id="hsFuEmail" style="margin-top:3px"> Also email this update to the parent (${hsEsc(c.parentEmail)})</label>`:''}
+        ${(hsCanPublish() && hsFollowupEmailable(r) && hsParentTo(c))?`<label style="display:flex;gap:8px;align-items:flex-start;font-size:14px;color:#3a3a3a;margin:2px 0"><input type="checkbox" id="hsFuEmail" style="margin-top:3px"> Also email this update to the parent (${hsEsc(hsParentTo(c))})</label>`:''}
         <button class="hs-btn pri wide" onclick="hsAddFollowup('${r.id}')">Add comment</button>`:''}
       <button class="hs-btn wide" onclick="hsGo('home')">Back to home</button>
     </div></div></div>`;
@@ -8938,7 +8971,10 @@ function hsAreasView(){
 }
 function hsPermView(){
   return `<div class="hs-toprow"><div><h1>Staff permissions</h1><p class="hs-sub">What each person can do once signed in with their own PIN. Only you can change these.</p></div></div>
-  <div class="hs-card hs-tablewrap"><table class="hs-table"><thead><tr><th>Staff member</th><th>Give medication</th><th>Approve records</th><th>DSL</th><th>PIN</th></tr></thead><tbody>${hsActiveStaff().map(s=>{const p=hsPerm(s);const sw=(k,on)=>`<button class="hs-sw ${on?'on':''}" onclick="hsPermToggle('${s.id}','${k}')"></button>`;return `<tr><td><b>${hsEsc(s.name)}</b><br><span class="hs-small">${hsEsc(s.role||'')}</span></td><td>${sw('med',p.med)}</td><td>${sw('approve',p.approve)}</td><td>${sw('dsl',p.dsl)}</td><td><button class="hs-mini" onclick="hsResetHsPin('${s.id}')">${s.hsLocked?'Unlock & reset':'Reset'}</button></td></tr>`;}).join('')}</tbody></table><p class="hs-small">Turn "Give medication" on when someone finishes training. "DSL" should normally be you only.</p></div>`;
+  <div class="hs-card hs-tablewrap"><table class="hs-table"><thead><tr><th>Staff member</th><th>Give medication</th><th>Approve records</th><th>DSL</th><th>PIN</th></tr></thead><tbody>${hsActiveStaff().map(s=>{const p=hsPerm(s);const sw=(k,on)=>`<button class="hs-sw ${on?'on':''}" onclick="hsPermToggle('${s.id}','${k}')"></button>`;return `<tr><td><b>${hsEsc(s.name)}</b><br><span class="hs-small">${hsEsc(s.role||'')}</span></td><td>${sw('med',p.med)}</td><td>${sw('approve',p.approve)}</td><td>${sw('dsl',p.dsl)}</td><td><button class="hs-mini" onclick="hsResetHsPin('${s.id}')">${s.hsLocked?'Unlock & reset':'Reset'}</button></td></tr>`;}).join('')}</tbody></table><p class="hs-small">Turn "Give medication" on when someone finishes training. "DSL" should normally be you only.</p></div>
+  <div class="hs-card hs-stack" style="margin-top:16px"><h2>Check emails are working</h2><p class="hs-small">Sends two pretend emails, one accident and one medication, to you. No child is needed and nothing is saved in your records. Do this once on each device staff will use.</p>
+    <div><label class="hs-lab">Your email address</label><input id="hsChkEmail" type="email" value="${hsEsc(hsTestEmailSaved())}" placeholder="you@groundedandcurious.co.uk"></div>
+    <button class="hs-btn pri" style="align-self:flex-start" onclick="hsSendCheck()">Send test emails</button><div id="hsChkStatus" class="hs-small"></div></div>`;
 }
 
 function hsBmModal(){
@@ -8955,7 +8991,7 @@ function hsBmModal(){
 function hsEmailModal(r){
   if(!r) return '';
   const c=hsChild(r.childId);
-  const owner=(STAFF.find(s=>s.isOwner)||{}).name||'Little Puddings'; const pe=c&&c.parentEmail?c.parentEmail:'[parent email not set]';
+  const owner=(STAFF.find(s=>s.isOwner)||{}).name||'Little Puddings'; const pe=hsParentTo(c)||'[parent email not set]';
   return `<div class="hs-ovl"><div class="hs-modal" style="max-width:640px">
     <div class="hs-email"><div class="hs-eh"><b>From:</b> Little Puddings &lt;susanne@groundedandcurious.co.uk&gt;<br><b>To:</b> ${hsEsc(pe)}<br><b>Subject:</b> ${r.type==='headinjury'?'Head injury record':r.type==='incident'?'Incident record':'Accident record'} ${r.ref?hsEsc(r.ref)+' ':''}for ${hsEsc(hsInitials(c,r.childName))} · Little Puddings<br>${hsPill((r.type==='headinjury'?'Head injury':r.type==='incident'?'Incident':'Accident')+' record (PDF, opens with your PIN)','p-off')}${r.ref?' '+hsPill('Ref '+hsEsc(r.ref),'p-ok'):''}</div>
     <div class="hs-eb"><span style="font-family:'Playfair Display',serif;font-size:19px;color:var(--forest)">Little Puddings</span><p>Dear parent or carer,</p>${r.type==='headinjury'?'<p style="color:#A13A2A;font-weight:bold;font-size:16px">⚠ Head injury, please read</p>':''}<p${r.type==='headinjury'?' style="color:#A13A2A"':''}>${hsEsc(hsInitials(c,r.childName))}${r.type==='headinjury'?' had a bump to the head':r.type==='incident'?' was involved in an incident':' had an accident'} at Little Puddings today. The details are in the attached PDF, which opens with your sign-in PIN.</p>
@@ -8992,7 +9028,7 @@ async function hsAutoSendToParent(kind, id){
   const rec = kind==='accident'?hsRec(id):hsMedById(id); if(!rec) return;
   if(kind!=='accident'){ rec.emailDue=true; markDirty(); }
   const c = hsChild(rec.childId);
-  const to = (c&&c.parentEmail)?c.parentEmail:'';
+  const to = hsParentTo(c);
   if(!to){ showFlash('Saved. No parent email set, so send the copy manually.'); return; }
   if(!window.jspdf){ showFlash('Saved. Send the copy manually (email tool still loading).'); return; }
   const token = await hsGetMailTokenSilent();
@@ -9006,8 +9042,8 @@ async function hsAutoSendToParent(kind, id){
     +'<p>Kindest regards<br>'+hsEsc(owner)+'<br><span style="color:#6B6460;font-size:12px">Grounded &amp; Curious Ltd trading as Little Puddings</span></p></div>';
   const subject=(kind==='accident'?(rec.type==='headinjury'?'Head injury record ':rec.type==='incident'?'Incident record ':'Accident record '):'Medication record ')+((rec&&rec.ref)?rec.ref+' ':'')+'for '+first+' · Little Puddings';
   const payload={ message:{ subject:subject, body:{contentType:'HTML',content:bodyHtml}, toRecipients:[{emailAddress:{address:to}}], attachments:[{'@odata.type':'#microsoft.graph.fileAttachment', name:pdf.filename, contentType:'application/pdf', contentBytes:pdf.base64}] }, saveToSentItems:true };
-  try{ const resp=await fetch('https://graph.microsoft.com/v1.0/me/sendMail',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    if(resp.status===202){ if(kind==='accident'){ rec.emailSentTo=to; rec.emailSentAt=hsToday()+' '+hsNow(); } else { rec.emailDue=false; rec.sharedTo=to; rec.sharedAt=hsToday()+' '+hsNow(); } markDirty(); if(odConnected) syncWithOneDrive(); showFlash('✓ Parent emailed automatically'); }
+  try{ const resp=await hsPostMail(token,payload);
+    if(resp.status===202){ hsMarkSent(rec, kind!=='accident', resp); showFlash(resp.failed.length?'⚠ Emailed one parent, but not '+resp.failed.join(', ')+'. Send it again from the record.':(resp.sent.length>1?'✓ Both parents emailed automatically':'✓ Parent emailed automatically')); }
     else { showFlash('Saved, but the parent email did not send (error '+resp.status+'). Send it manually.'); }
   }catch(e){ showFlash('Saved, but the parent email did not send. Send it manually.'); }
 }
@@ -9016,7 +9052,7 @@ async function hsFollowupEmail(r, text, note){
   const c=hsChild(r.childId);
   [c&&c.surname, c&&c.name].filter(Boolean).forEach((n,i)=>{ text=text.replace(new RegExp('\\b'+String(n).trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','gi'), hsInitials(c)); });
   text=text.replace(new RegExp('\\b'+hsInitials(c)+' '+hsInitials(c)+'\\b','g'), hsInitials(c));
-  const to=(c&&c.parentEmail)?c.parentEmail:'';
+  const to=hsParentTo(c);
   if(!to){ showFlash('Follow-up saved. No parent email set, so send the update manually.'); return; }
   const token = await hsGetMailTokenSilent();
   if(!token){ showFlash('Follow-up saved. Sign in once (send any record) and future updates email automatically.'); return; }
@@ -9032,10 +9068,30 @@ async function hsFollowupEmail(r, text, note){
     +'<p>Kindest regards<br>'+hsEsc(owner)+'<br><span style="color:#6B6460;font-size:12px">Grounded &amp; Curious Ltd trading as Little Puddings</span></p></div>';
   const subject='Follow-up on '+kindWord+' record'+refStr+' for '+first+' · Little Puddings';
   const payload={ message:{ subject:subject, body:{contentType:'HTML',content:bodyHtml}, toRecipients:[{emailAddress:{address:to}}] }, saveToSentItems:true };
-  try{ const resp=await fetch('https://graph.microsoft.com/v1.0/me/sendMail',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    if(resp.status===202){ if(note){ const live=(r.followups||[]).find(f=>f.at===note.at&&f.text===note.text&&f.by===note.by)||note; live.emailedToParent=true; markDirty(); if(odConnected) syncWithOneDrive(); if(HS.view==='record'||HS.chronId) hsRender(); } showFlash('✓ Follow-up saved and emailed to the parent'); }
+  try{ const resp=await hsPostMail(token,payload);
+    if(resp.status===202){ if(note){ const live=(r.followups||[]).find(f=>f.at===note.at&&f.text===note.text&&f.by===note.by)||note; live.emailedToParent=true; markDirty(); if(odConnected) syncWithOneDrive(); if(HS.view==='record'||HS.chronId) hsRender(); } showFlash(resp.failed.length?'⚠ Follow-up saved, but not emailed to '+resp.failed.join(', '):'✓ Follow-up saved and emailed to the parent'); }
     else { showFlash('Follow-up saved, but the email did not send (error '+resp.status+'). Send it manually.'); }
   }catch(e){ showFlash('Follow-up saved, but the email did not send. Send it manually.'); }
+}
+/* Sends one pretend accident and one pretend medication email to check that sending works.
+   Nothing is added to any child, record, reference number or OneDrive. */
+async function hsSendCheck(){
+  const st=document.getElementById('hsChkStatus'), say=(m,ok)=>{ if(st){ st.textContent=m; st.style.color=ok===true?'#1A7A4A':(ok===false?'#A13A2A':'#6B6460'); } };
+  const to=(document.getElementById('hsChkEmail').value||'').trim(); if(!/.+@.+\..+/.test(to)){ say('Type your own email address first.',false); return; }
+  HS.testEmail=to; try{ localStorage.setItem('lp_hs_testEmail', to); }catch(e){}
+  if(!window.jspdf){ say('The PDF tool has not loaded. Check the connection and refresh.',false); return; }
+  say('Sending…');
+  try{
+    const token=await hsGetMailToken(), child={name:'Test',surname:'Child',pin:'1234'}, d=hsToday(), t=hsNow();
+    const a=hsAccidentPdfBase64({_child:child,type:'accident',ref:'TEST',childName:'Test Child (pretend)',date:d,time:t,area:'Garden',what:'This is a pretend record to check that emails work.',injury:'None',after:'None',by:'Test',marks:[]});
+    const m=hsMedPdfBase64({_child:child,ref:'TEST',childName:'Test Child (pretend)',kind:'long',name:'Pretend medicine',dose:'None',doses:[{at:d+' '+t,dose:'None',by:'Test'}]});
+    for(const [what,pdf] of [['Accident',a],['Medication',m]]){
+      const html='<div style="font-family:Arial,sans-serif;color:#222"><p>This is a test from the Little Puddings sign in app. No child is involved and nothing has been saved.</p><p>Open the attached PDF with the PIN <b>1234</b>.</p></div>';
+      const resp=await hsPostMail(token,{ message:{ subject:'[TEST] '+what+' record for TC · Little Puddings', body:{contentType:'HTML',content:html}, toRecipients:[{emailAddress:{address:to}}], attachments:[{'@odata.type':'#microsoft.graph.fileAttachment', name:pdf.filename, contentType:'application/pdf', contentBytes:pdf.base64}] }, saveToSentItems:true });
+      if(resp.status!==202||resp.failed.length){ say('The '+what.toLowerCase()+' test did not send: '+(resp.status===202?'check the address '+resp.failed.join(', '):hsMailErr(resp.status))+'.',false); return; }
+    }
+    say('✓ Two test emails sent to '+to+'. Check your inbox, and Junk the first time. The PDFs open with 1234.',true);
+  }catch(e){ say('Did not send: '+(e.message||e),false); }
 }
 async function hsGetMailToken(){
   if(typeof msalInstance==='undefined' || !msalInstance){ if(typeof initMSAL==='function'){ await initMSAL(); } }
@@ -9045,13 +9101,13 @@ async function hsGetMailToken(){
   if(accts.length){
     try{ const res=await msalInstance.acquireTokenSilent({scopes, account:accts[0]}); return res.accessToken; }catch(e){ /* ask once, below */ }
   }
-  if(!confirm('Microsoft needs you to sign in once to allow the app to send emails.\n\nYour record is saved. The page will reload, then open the record and press send again.')) throw new Error('sign-in was cancelled');
+  if(!confirm('Microsoft needs you to sign in once to allow the app to send emails.\n\nAnything you recorded is saved. The page will reload, then come back here and press send again.')) throw new Error('sign-in was cancelled');
   await msalInstance.acquireTokenRedirect(accts.length?{scopes, account:accts[0]}:{scopes});
   throw new Error('opening the Microsoft sign-in page');
 }
 
 function hsAccidentPdfBase64(r, noLock){
-  const c=hsChild(r.childId);
+  const c=r._child||hsChild(r.childId);
   const {jsPDF}=window.jspdf;
   // Lock the PDF with the parent's own sign-in PIN for the parent's copy. noLock=true is
   // used for the DSL's own internal copy (chronology / review), which must open freely.
@@ -9108,7 +9164,7 @@ function hsAccidentPdfBase64(r, noLock){
   return {base64, filename};
 }
 
-async function hsSendAccident(id, mode){
+async function hsSendAccident(id, mode){ if(hsNoPublish()) return;
   const r=hsRec(id); if(!r) return;
   const c=hsChild(r.childId);
   const st=document.getElementById('hsSendStatus');
@@ -9119,7 +9175,7 @@ async function hsSendAccident(id, mode){
     if(!to){ setS('Type the address to send the test to first.', false); return; }
     HS.testEmail=to; try{ localStorage.setItem('lp_hs_testEmail', to); }catch(e){}
   } else {
-    to=(c&&c.parentEmail)?c.parentEmail:'';
+    to=hsResendTo(r,c,'emailSentTo');
     if(!to){ setS('This child has no parent email set. Add one on the child, or send a test to yourself.', false); return; }
     if(!confirm('Send the real accident copy to the parent at '+to+'?')) return;
   }
@@ -9147,10 +9203,10 @@ async function hsSendAccident(id, mode){
     saveToSentItems:true };
   setS('Sending to '+hsEsc(to)+'…');
   try{
-    const resp=await fetch('https://graph.microsoft.com/v1.0/me/sendMail',{ method:'POST', headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+    const resp=await hsPostMail(token,payload);
     if(resp.status===202){
-      if(mode==='parent'){ r.emailSentTo=to; r.emailSentAt=hsToday()+' '+hsNow(); markDirty(); }
-      setS('✓ Sent to '+hsEsc(to)+'. Check the inbox'+(mode==='test'?', and the Junk folder the first time.':'.'), true);
+      if(mode==='parent') hsMarkSent(r,false,resp,true);
+      setS((resp.failed.length?'⚠ Not sent to '+hsEsc(resp.failed.join(', '))+'. Check that address.<br>':'')+'✓ Sent to '+hsEsc(resp.sent.join(', '))+'. Check the inbox'+(mode==='test'?', and the Junk folder the first time.':'.'), true);
     } else {
       const t=await resp.text();
       const why=resp.status===403?'The Microsoft app registration likely needs the Mail.Send permission granted.':(resp.status===401?'The sign-in expired, try again.':(resp.status===429?'Microsoft is rate-limiting, wait a minute.':''));
@@ -9492,7 +9548,7 @@ function hsChronModal(){
     : [['Where',r.area],['What happened',r.what],['Injury and action',r.injury],['Afterwards',r.after],['Recorded by',r.by]];
   const dl = `<dl class="hs-kv">${r.ref?`<dt>Reference</dt><dd><b>${hsEsc(r.ref)}</b></dd>`:''}<dt>Date</dt><dd>${hsEsc((r.day?r.day+' ':'')+(r.date||''))}${r.time?' at '+hsEsc(r.time):''}</dd>${rows.filter(x=>x[1]).map(x=>`<dt>${hsEsc(x[0])}</dt><dd>${hsEsc(x[1])}</dd>`).join('')}</dl>`;
   const marks=(r.marks&&r.marks.length)?`<div>${hsFigs(r.marks,110)}${hsMarksLine(r.marks)}</div>`:'';
-  const chPe=(hsChild(r.childId)||{}).parentEmail;
+  const chPe=hsParentTo(hsChild(r.childId));
   const fu=`<div style="border-top:1px solid #E4DDD3;padding-top:10px"><span class="hs-lab" style="margin:0">Follow-up notes</span>${(r.followups&&r.followups.length)?r.followups.slice().reverse().map(f=>`<div class="hs-fu"><span class="hs-small"><b>${hsEsc(f.by)}</b> · ${hsEsc(f.at)}${f.emailedToParent?' · <span style="color:#1A7A4A">emailed to parent</span>':''}</span><br>${hsEsc(f.text)}</div>`).join(''):'<p class="hs-small">None yet.</p>'}
     <textarea id="hsChronFu" placeholder="Add a dated follow-up note (signed with your name)"></textarea>
     ${(hsFollowupEmailable(r) && chPe)?`<label style="display:flex;gap:8px;align-items:flex-start;font-size:14px;color:#3a3a3a;margin:4px 0"><input type="checkbox" id="hsChronFuEmail" style="margin-top:3px"> Also email this update to the parent (${hsEsc(chPe)})</label>`:''}
@@ -9682,8 +9738,8 @@ function hsMedSave(){
   medications.push(rec); HS.medForm=null; markDirty(); if(odConnected) syncWithOneDrive();
   showFlash('✓ Medication saved for '+c.name); HS.view='meds'; hsRender();
 }
-function hsMedEnd(id){ const m=hsMedById(id); if(!m) return; if(!confirm('Mark this medication as ended? The dose history is kept.')) return; m.status='ended'; m.endedAt=hsToday()+' '+hsNow(); markDirty(); if(odConnected) syncWithOneDrive(); hsRender(); }
-function hsMedDelete(id){ const m=hsMedById(id); if(!m) return; if((m.doses||[]).length){ showFlash('This has doses logged, so it can be ended but not deleted'); return; } if(!confirm('Delete this medication set-up? No doses were logged.')) return; hsTombstone(id); const i=medications.findIndex(x=>x.id===id); if(i>=0) medications.splice(i,1); markDirty(); if(odConnected) syncWithOneDrive(); showFlash('Deleted'); hsRender(); }
+function hsMedEnd(id){ if(hsNoPublish(true)) return; const m=hsMedById(id); if(!m) return; if(!confirm('Mark this medication as ended? The dose history is kept.')) return; m.status='ended'; m.endedAt=hsToday()+' '+hsNow(); markDirty(); if(odConnected) syncWithOneDrive(); hsRender(); }
+function hsMedDelete(id){ if(hsNoPublish(true)) return; const m=hsMedById(id); if(!m) return; if((m.doses||[]).length){ showFlash('This has doses logged, so it can be ended but not deleted'); return; } if(!confirm('Delete this medication set-up? No doses were logged.')) return; hsTombstone(id); const i=medications.findIndex(x=>x.id===id); if(i>=0) medications.splice(i,1); markDirty(); if(odConnected) syncWithOneDrive(); showFlash('Deleted'); hsRender(); }
 function hsGiveDose(id){ HS.doseFor=id; hsRender(); }
 function hsDoseClose(){ HS.doseFor=null; hsRender(); }
 function hsDoseConfirm(id){
@@ -9718,13 +9774,13 @@ function hsMedCard(m, perm){
       ${(m.doses&&m.doses.length)?`<div class="hs-stack" style="gap:4px;margin-top:4px">${m.doses.slice().reverse().map(d=>`<div class="hs-small">${hsEsc(d.at)} · ${hsEsc(d.dose||'')} · by ${hsEsc(d.by)}${d.note?' · '+hsEsc(d.note):''}${d.ackAt?' · ✓ ack '+hsEsc(d.ackAt):''}</div>`).join('')}</div>`:'<p class="hs-small">None logged yet.</p>'}
     </div>
     <div class="hs-row" style="gap:8px">
-      <button class="hs-btn" onclick="hsMedShare('${m.id}')">Share with parent</button>
+      ${hsCanPublish(true)?`<button class="hs-btn" onclick="hsMedShare('${m.id}')">Share with parent</button>`:''}
       <button class="hs-btn" onclick="hsMedDownload('${m.id}')">Log (PDF)</button>
       ${(!m.reviewedAt&&perm.approve)?`<button class="hs-btn" onclick="hsMedAck('${m.id}')">Acknowledge</button>`:''}
       ${st.active?`<button class="hs-btn pri" onclick="hsGiveDose('${m.id}')"${perm.med?'':' disabled'}>Give a dose now</button>`:''}
-      ${st.active?`<button class="hs-btn" onclick="hsMedEnd('${m.id}')">End</button>`:''}
+      ${(st.active&&hsCanPublish(true))?`<button class="hs-btn" onclick="hsMedEnd('${m.id}')">End</button>`:''}
       ${(m.kind==='long'&&perm.approve)?`<button class="hs-btn" onclick="hsMedTraining('${m.id}')">Training note</button>`:''}
-      ${(m.doses&&m.doses.length)?'':`<button class="hs-btn" onclick="hsMedDelete('${m.id}')">Delete</button>`}
+      ${((m.doses&&m.doses.length)||!hsCanPublish(true))?'':`<button class="hs-btn" onclick="hsMedDelete('${m.id}')">Delete</button>`}
     </div></div>`;
 }
 function hsMedDownload(id){ const m=hsMedById(id); if(!m){ showFlash('Not found'); return; } if(!window.jspdf){ showFlash('PDF tool not loaded, check the connection'); return; } const pdf=hsMedPdfBase64(m,true); const a=document.createElement('a'); a.href='data:application/pdf;base64,'+pdf.base64; a.download=pdf.filename; document.body.appendChild(a); a.click(); a.remove(); }
@@ -9767,7 +9823,7 @@ function hsMedsScreen(s){
       <div class="hs-row" style="gap:8px;margin-top:10px"><button class="hs-btn" onclick="hsChildMedsDownload(HS.child,'long')">Long-term log (PDF)</button><button class="hs-btn" onclick="hsChildMedsDownload(HS.child,'short')">Short course log (PDF)</button></div>
       <p class="hs-small" style="margin-top:8px">Parents add medication themselves when they sign their child in at the door. Here you give it and keep the record.</p>
     </div>
-    ${perm.med?'':`<div class="hs-info cream">You can set up medication and see the log, but only staff signed off to give medication can record a dose. Ask ${hsEsc(owner)} or a senior.</div>`}
+    ${perm.med?'':`<div class="hs-info cream">You can see the log, but only staff signed off to give medication can record a dose. Ask ${hsEsc(owner)} or a senior.</div>`}
     ${active.length?active.map(m=>hsMedCard(m,perm)).join(''):'<p class="hs-small">No current medication for this child.</p>'}
     ${past.length?`<h2 style="margin-top:14px">Past</h2>${past.map(m=>hsMedCard(m,perm)).join('')}`:''}
   </div>`;
@@ -9801,10 +9857,10 @@ function hsMedForm(s){
 }
 /* share a medication record with the parent, same pipeline as the accident copy:
    a PIN-locked PDF emailed from the signed-in Microsoft account */
-function hsMedShare(id){ HS.medModal=id; hsRender(); }
+function hsMedShare(id){ if(hsNoPublish(true)) return; HS.medModal=id; hsRender(); }
 function hsMedShareClose(){ HS.medModal=null; hsRender(); }
 function hsMedPdfBase64(m, noLock){
-  const c=hsChild(m.childId); const {jsPDF}=window.jspdf;
+  const c=m._child||hsChild(m.childId); const {jsPDF}=window.jspdf;
   const pin = noLock ? '' : hsParentPin(c);
   const opt={orientation:'portrait',unit:'mm',format:'a4'};
   let doc; if(pin){ doc=new jsPDF({...opt, encryption:{userPassword:pin}}); } else { doc=new jsPDF(opt); }
@@ -9835,13 +9891,13 @@ function hsMedPdfBase64(m, noLock){
   const safe=(m.childName||'child').replace(/[^A-Za-z0-9 ]/g,'').trim().replace(/\s+/g,'-')||'child';
   return {base64, filename:'Medication '+(noLock?safe:hsInitials(c,m.childName))+' '+String(m.name||'').replace(/[^A-Za-z0-9]/g,'')+'.pdf'};
 }
-async function hsSendMed(id, mode){
+async function hsSendMed(id, mode){ if(hsNoPublish(true)) return;
   const m=hsMedById(id); if(!m) return; const c=hsChild(m.childId);
   const st=document.getElementById('hsMedSendStatus');
   const setS=(msg,ok)=>{ if(st){ st.innerHTML=msg; st.style.color=(ok===true?'#1A7A4A':(ok===false?'#A13A2A':'#6B6460')); } };
   let to;
   if(mode==='test'){ const el=document.getElementById('hsMedTestEmail'); to=(el?el.value.trim():'')||HS.testEmail||''; if(!to){ setS('Type the address to send the test to first.',false); return; } HS.testEmail=to; try{localStorage.setItem('lp_hs_testEmail',to);}catch(e){} }
-  else { to=(c&&c.parentEmail)?c.parentEmail:''; if(!to){ setS('This child has no parent email set. Add one on the child, or send a test to yourself.',false); return; } if(!confirm('Send the medication record to the parent at '+to+'?')) return; }
+  else { to=hsResendTo(m,c,'sharedTo'); if(!to){ setS('This child has no parent email set. Add one on the child, or send a test to yourself.',false); return; } if(!confirm('Send the medication record to the parent at '+to+'?')) return; }
   if(!window.jspdf){ setS('PDF library not loaded. Check the connection and refresh (Ctrl+F5).',false); return; }
   setS('Preparing the PDF and connecting to Microsoft…');
   let token; try{ token=await hsGetMailToken(); }catch(e){ setS('Could not sign in to send mail: '+hsEsc(e.message||String(e)),false); return; }
@@ -9859,13 +9915,13 @@ async function hsSendMed(id, mode){
   const subject=(mode==='test'?'[TEST] ':'')+'Medication record '+(m.ref?m.ref+' ':'')+'for '+first+' · Little Puddings';
   const payload={ message:{ subject:subject, body:{contentType:'HTML',content:bodyHtml}, toRecipients:[{emailAddress:{address:to}}], attachments:[{'@odata.type':'#microsoft.graph.fileAttachment', name:pdf.filename, contentType:'application/pdf', contentBytes:pdf.base64}] }, saveToSentItems:true };
   setS('Sending to '+hsEsc(to)+'…');
-  try{ const resp=await fetch('https://graph.microsoft.com/v1.0/me/sendMail',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    if(resp.status===202){ if(mode==='parent'){ m.emailDue=false; m.sharedTo=to; m.sharedAt=hsToday()+' '+hsNow(); markDirty(); if(odConnected) syncWithOneDrive(); } setS('✓ Sent to '+hsEsc(to)+'. Check the inbox'+(mode==='test'?', and the Junk folder the first time.':'.'),true); if(mode==='parent') hsRender(); }
+  try{ const resp=await hsPostMail(token,payload);
+    if(resp.status===202){ if(mode==='parent') hsMarkSent(m,true,resp,true); setS((resp.failed.length?'⚠ Not sent to '+hsEsc(resp.failed.join(', '))+'. Check that address.<br>':'')+'✓ Sent to '+hsEsc(resp.sent.join(', '))+'. Check the inbox'+(mode==='test'?', and the Junk folder the first time.':'.'),true); if(mode==='parent') hsRender(); }
     else { const t=await resp.text(); const why=resp.status===403?'The Microsoft app registration likely needs the Mail.Send permission granted.':(resp.status===401?'The sign-in expired, try again.':''); setS('Microsoft would not send it (error '+resp.status+'). '+why,false); }
   }catch(e){ setS('Send failed: '+hsEsc(e.message||String(e)),false); }
 }
 function hsMedEmailModal(m){
-  if(!m) return ''; const c=hsChild(m.childId); const pe=c&&c.parentEmail?c.parentEmail:'[parent email not set]';
+  if(!m) return ''; const c=hsChild(m.childId); const pe=hsParentTo(c)||'[parent email not set]';
   return `<div class="hs-ovl"><div class="hs-modal" style="max-width:640px">
     <div class="hs-email"><div class="hs-eh"><b>From:</b> Little Puddings &lt;susanne@groundedandcurious.co.uk&gt;<br><b>To:</b> ${hsEsc(pe)}<br><b>Subject:</b> Medication record ${m.ref?hsEsc(m.ref)+' ':''}for ${hsEsc(hsInitials(c,m.childName))} · Little Puddings<br>${hsPill('Medication record (PDF, opens with your PIN)','p-off')}${m.ref?' '+hsPill('Ref '+hsEsc(m.ref),'p-ok'):''}</div>
     <div class="hs-eb"><span style="font-family:'Playfair Display',serif;font-size:19px;color:var(--forest)">Little Puddings</span><p>Dear parent or carer,</p><p>There is a medication record for ${hsEsc(hsInitials(c,m.childName))} at Little Puddings. The details are in the attached PDF, which opens with your sign-in PIN.</p>${m.ref?`<p style="color:#6B6460;font-size:13px">Reference: <b>${hsEsc(m.ref)}</b></p>`:''}</div></div>
