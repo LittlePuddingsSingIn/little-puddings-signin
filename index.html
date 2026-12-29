@@ -709,7 +709,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 28Dec-d</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 29Dec-a</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -8593,6 +8593,7 @@ function hsMarkSent(rec, isMed, resp, resend){
   rec.emailFailed=resp.failed.join(', '); if(isMed) rec.emailDue=resp.failed.length>0;
   markDirty(); if(odConnected) syncWithOneDrive();
 }
+function hsPdfLock(pin){ const o=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join(''); return {userPassword:pin, ownerPassword:o, userPermissions:['print','copy']}; }
 function hsParentPin(c){   // the parent's copy must always be locked
   if(!c||!c.pin||String(c.pin)==='0000') throw new Error('This parent has not chosen a sign-in PIN yet, so the copy cannot be locked. Ask them to set one, then send it.');
   return String(c.pin);
@@ -9114,7 +9115,7 @@ function hsAccidentPdfBase64(r, noLock){
   const pin = noLock ? '' : hsParentPin(c);
   const opt = {orientation:'portrait',unit:'mm',format:'a4'};
   let doc;
-  if(pin){ doc=new jsPDF({...opt, encryption:{userPassword:pin}}); }
+  if(pin){ doc=new jsPDF({...opt, encryption:hsPdfLock(pin)}); }
   else { doc=new jsPDF(opt); }
   const F='#1A7A4A'; let y=18;
   doc.setFont('helvetica','bold'); doc.setTextColor(F); doc.setFontSize(18); doc.text('Little Puddings', 20, y);
@@ -9863,7 +9864,7 @@ function hsMedPdfBase64(m, noLock){
   const c=m._child||hsChild(m.childId); const {jsPDF}=window.jspdf;
   const pin = noLock ? '' : hsParentPin(c);
   const opt={orientation:'portrait',unit:'mm',format:'a4'};
-  let doc; if(pin){ doc=new jsPDF({...opt, encryption:{userPassword:pin}}); } else { doc=new jsPDF(opt); }
+  let doc; if(pin){ doc=new jsPDF({...opt, encryption:hsPdfLock(pin)}); } else { doc=new jsPDF(opt); }
   const F='#1A7A4A'; let y=18;
   doc.setFont('helvetica','bold'); doc.setTextColor(F); doc.setFontSize(18); doc.text('Little Puddings',20,y);
   doc.setFontSize(13); doc.setTextColor('#333'); y+=8; doc.text('Medication record',20,y);
