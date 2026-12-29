@@ -709,7 +709,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 29Dec-a</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 29Dec-b</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -8516,6 +8516,13 @@ initMSAL().then(()=>{ updateConnStatus(); renderAll(); });
 
 </style>
 <div id="hsOverlay"></div>
+<div id="hsIdle" role="alertdialog" aria-labelledby="hsIdleT" style="display:none;position:fixed;inset:0;z-index:400;background:rgba(20,18,16,.8);align-items:center;justify-content:center;padding:16px"><div style="background:#fff;border-radius:18px;max-width:440px;width:100%;padding:28px;text-align:center;font-family:Arial,sans-serif;color:#2B2826">
+  <div id="hsIdleT" style="font-family:Georgia,serif;font-size:23px;color:#1A7A4A;font-weight:700">Are you still there?</div>
+  <div id="hsIdleN" style="font-size:52px;font-weight:700;color:#A13A2A;margin:14px 0 6px">30</div>
+  <p id="hsIdleM" style="font-size:15px;line-height:1.5;margin:0 0 20px"></p>
+  <button id="hsIdleStay" onclick="hsIdleStay()" style="width:100%;min-height:54px;border:0;border-radius:12px;background:#1A7A4A;color:#fff;font-size:17px;font-weight:700;cursor:pointer">Stay logged in</button>
+  <button id="hsIdleOut" onclick="hsIdleLock()" style="width:100%;min-height:48px;margin-top:12px;border:2px solid #CCCCCC;border-radius:12px;background:#fff;color:#2B2826;font-size:15px;font-weight:700;cursor:pointer">Log out now</button>
+</div></div>
 <script>
 /* ===== HEALTH & SAFETY MODULE (Stage 1) ===== */
 /* ============================================================
@@ -8630,6 +8637,7 @@ function hsKey(d){
     HS.dslEntry=(HS.dslEntry+d).slice(0,8); if(HS.dslEntry.length===8) hsCheckDsl();
   }
   hsRender();
+  if(HS.back){ const b=HS.back; HS.back=null; hsDraftBack(b); }   // after the keypad's own redraw
 }
 function hsDel(){ if(HS.screen==='dsl') HS.dslEntry=HS.dslEntry.slice(0,-1); else HS.pin=HS.pin.slice(0,-1); hsRender(); }
 
@@ -8650,7 +8658,7 @@ function hsSetPinStep(){
 }
 function hsCheckPin(){
   const s=hsStaff(HS.staffId);
-  if(HS.pin===s.hsPin){ HS.wrong=0; HS.pin=''; HS.screen='staff'; HS.view='home'; hsRender(); }
+  if(HS.pin===s.hsPin){ HS.wrong=0; HS.pin=''; HS.screen='staff'; HS.view='home'; HS.back='staff'; hsRender(); }
   else { HS.wrong++; HS.pin=''; if(HS.wrong>=5){ s.hsLocked=true; markDirty(); if(odConnected) syncWithOneDrive(); showFlash('🔒 Locked after 5 tries. The DSL can reset it.'); hsLock(); } else { showFlash('Incorrect PIN ('+(5-HS.wrong)+' left)'); hsRender(); } }
 }
 function hsCheckDsl(){
@@ -8660,9 +8668,63 @@ function hsCheckDsl(){
     else { HS.dslEntry=''; HS.dslFirst=''; showFlash("PINs didn't match, start again"); hsRender(); }
     return;
   }
-  if(HS.dslEntry===dslPin){ HS.dslEntry=''; HS.dsl=true; HS.screen='mgr'; hsRender(); }
+  if(HS.dslEntry===dslPin){ HS.dslEntry=''; HS.dsl=true; HS.screen='mgr'; HS.back='mgr'; hsRender(); }
   else { HS.dslEntry=''; showFlash('Incorrect DSL PIN'); hsRender(); }
 }
+
+/* ---- lock when left open ----
+   Seconds without a touch before the countdown shows. Uses the clock, not a plain timer, so a
+   tablet that has been asleep locks as soon as it wakes. */
+const HS_IDLE={ dsl:60, staff:120, parent:120, login:60 }, HS_IDLE_WARN=30;
+let hsLastTouch=Date.now(), hsIdleFocus=null, hsDrafts={};
+function hsIdleKind(){
+  const ov=document.getElementById('hsOverlay'); if(!ov||!ov.classList.contains('vis')) return '';
+  if(HS.screen==='pinj'||HS.parentMed||HS.ackFor||HS.scFor||HS.finjFor) return 'parent';
+  return (HS.screen==='mgr'||HS.screen==='dsl')?'dsl':HS.screen==='staff'?'staff':'login';
+}
+function hsIdleShown(){ return document.getElementById('hsIdle').style.display!=='none'; }
+function hsIdleHide(){ document.getElementById('hsIdle').style.display='none'; }
+function hsIdleStay(){ hsLastTouch=Date.now(); hsIdleHide(); try{ if(hsIdleFocus&&hsIdleFocus.isConnected) hsIdleFocus.focus(); }catch(e){} hsIdleFocus=null; }
+function hsDraftKeep(){   // half-written work is kept in this device's memory for the same person only
+  if(!HS.staffId||(HS.screen!=='staff'&&HS.screen!=='mgr')) return false;
+  const els=[...document.querySelectorAll('#hsOverlay input[id],#hsOverlay textarea[id],#hsOverlay select[id]')];
+  const form=HS.screen==='staff'&&(HS.staffInj||['accident','concern','medform'].indexOf(HS.view)>=0);
+  const marks=[HS.bm,HS.view==='accident'&&HS.form,HS.view==='concern'&&HS.cform].some(x=>x&&x.marks&&x.marks.length);
+  const typed=els.some(e=>e.tagName==='TEXTAREA'&&(form?e.value.trim():e.value!==e.defaultValue));
+  if(!typed&&!(form&&marks)) return false;
+  const keep={}; ['screen','view','child','form','cform','medForm','recordId','bm','staffInj','mview','chronId','cviewId','doseFor'].forEach(k=>{ if(HS[k]!==undefined) keep[k]=HS[k]; });
+  hsDrafts[HS.staffId]={ hs:JSON.parse(JSON.stringify(keep)), f:els.map(e=>[e.id, e.type==='checkbox'||e.type==='radio'?e.checked:e.value]) };
+  return true;
+}
+function hsDraftBack(screen){
+  const d=hsDrafts[HS.staffId]; if(!d||d.hs.screen!==screen) return;
+  delete hsDrafts[HS.staffId]; Object.assign(HS,d.hs);
+  if(HS.staffInj) document.getElementById('hsOverlay').innerHTML='<div class="hs-app">'+hsStaffInjForm()+'</div>'; else hsRender();
+  d.f.forEach(([id,v])=>{ const e=document.getElementById(id); if(e){ if(typeof v==='boolean') e.checked=v; else e.value=v; } });
+  showFlash('Here is what you had started. It is not saved yet.');
+}
+function hsIdleLock(){
+  const kind=hsIdleKind(), kept=hsDraftKeep(); hsIdleHide(); hsIdleFocus=null;
+  hsClose(); document.getElementById('hsOverlay').innerHTML='';
+  ['pinj','parentMed','ackFor','scFor','finjFor','staffInj','setStaffId','cform','medForm','recordId'].forEach(k=>{ HS[k]=null; }); HS.pin=''; HS.setFirst=''; HS.dslEntry=''; HS.dslFirst=''; HS.view='home'; HS.form={marks:[]};
+  if(kind==='parent') showFlash('Closed. Enter your PIN to start again.');
+  else if(kind&&kind!=='login') showFlash(kept?'🔒 Locked. Sign in again on this device to finish what you started.':'🔒 Health & Safety locked');
+}
+function hsIdleTick(){
+  const kind=hsIdleKind(); if(!kind){ if(hsIdleShown()) hsIdleHide(); hsLastTouch=Date.now(); return; }
+  const left=HS_IDLE[kind]+(kind==='login'?0:HS_IDLE_WARN)-Math.floor((Date.now()-hsLastTouch)/1000);
+  if(left<=0){ hsIdleLock(); return; }
+  if(kind==='login'||left>HS_IDLE_WARN) return;
+  document.getElementById('hsIdleN').textContent=left;
+  if(!hsIdleShown()){
+    const p=kind==='parent';
+    document.getElementById('hsIdleM').textContent=p?'This screen will close to keep your child\u2019s details private.':(kind==='dsl'?'The DSL area':'Health & Safety')+' will lock to keep records private.';
+    document.getElementById('hsIdleStay').textContent=p?'I am still here':'Stay logged in'; document.getElementById('hsIdleOut').textContent=p?'Close now':'Log out now';
+    hsIdleFocus=document.activeElement; document.getElementById('hsIdle').style.display='flex'; document.getElementById('hsIdleStay').focus();
+  }
+}
+['pointerdown','keydown','input','wheel','touchmove','scroll','mousemove'].forEach(ev=>document.addEventListener(ev,()=>{ if(!hsIdleShown()) hsLastTouch=Date.now(); },{capture:true,passive:true}));
+setInterval(hsIdleTick,1000); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) hsIdleTick(); });
 
 /* ---- navigation ---- */
 function hsGo(v){ HS.view=v; if(v==='accident'){HS.form={marks:[],kind:'Accident'}; } HS.recordId=null; hsRender(); }
