@@ -709,7 +709,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 29Dec-d</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 31Dec-a</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -5578,7 +5578,7 @@ function getYearTotals(staffId, refDate) {
       const aDate = new Date(dkk);
       if (aDate >= fyStart && aDate <= fyEnd) {
         // Only count if there's no manual override for this day
-        if (!timesheet[staffId] || !timesheet[staffId][dkk] || (getTs(staffId, aDate) && ownerClosedDay(staffId, aDate))) {
+        if (!timesheet[staffId] || !timesheet[staffId][dkk] || timesheet[staffId][dkk].deleted || (getTs(staffId, aDate) && ownerClosedDay(staffId, aDate))) {   // a cleared entry must not hide the sign-in
           const hrs = calcWorkedHours(staffId, aDate);
           worked += hrs;
         }
@@ -5615,7 +5615,7 @@ function getMonthTotals(staffId, refDate) {
     Object.keys(staffLog[staffId]).forEach(dkk => {
       const aDate = new Date(dkk);
       if (aDate >= monthStart && aDate <= monthEnd) {
-        if (!timesheet[staffId] || !timesheet[staffId][dkk] || (getTs(staffId, aDate) && ownerClosedDay(staffId, aDate))) {
+        if (!timesheet[staffId] || !timesheet[staffId][dkk] || timesheet[staffId][dkk].deleted || (getTs(staffId, aDate) && ownerClosedDay(staffId, aDate))) {   // a cleared entry must not hide the sign-in
           worked += calcWorkedHours(staffId, aDate);
         }
       }
@@ -5716,7 +5716,7 @@ function openStaffDetail(staffId) {
       if (manual.type!=='worked' && log && log.clockInTime && ownerClosedDay(staffId, d)) {
         entries.push({date: new Date(d), type: 'worked', hours: calcWorkedHours(staffId, d), clockIn: log.clockInTime, clockOut: log.clockOutTime, note: 'while closed', sessionsStr: sessionsString(staffId, d)});
       }
-    } else if (!manual && log && log.clockInTime) {
+    } else if (log && log.clockInTime) {   // no entry, or one that was cleared
       const hrs = calcWorkedHours(staffId, d);
       entries.push({date: new Date(d), type: 'worked', hours: hrs, clockIn: log.clockInTime, clockOut: log.clockOutTime, late: log.lateInMins, sessionsStr: sessionsString(staffId, d)});
     }
