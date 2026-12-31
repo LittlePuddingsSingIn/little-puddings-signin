@@ -709,7 +709,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 31Dec-a</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 31Dec-b</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -1320,10 +1320,7 @@ async function syncWithOneDrive() {
           Object.keys(remoteData.staffLog[sid]).forEach(dkk => {
             const remote = remoteData.staffLog[sid][dkk];
             const local = staffLog[sid][dkk];
-            const rSess = (remote.sessions&&remote.sessions.length)||0, lSess=(local&&local.sessions&&local.sessions.length)||0;
-            if (!local || (remote.clockInTime && !local.clockInTime) || (remote.clockOutTime && !local.clockOutTime) || rSess>lSess) {
-              staffLog[sid][dkk] = remote;
-            }
+            staffLog[sid][dkk] = mergeStaffDay(local, remote);
           });
         });
       }
@@ -4086,6 +4083,29 @@ function getAtt(cid,d){
   if(!attendance[cid][k].sessions)attendance[cid][k].sessions=[]; // older records
   return attendance[cid][k];
 }
+// One staff day held on two devices. A manager's correction (edAt) made last wins. Otherwise
+// every sign-in from both is kept, and a sign-out missing on one is filled in from the other.
+function mergeStaffDay(local, remote){
+  if(!local) return remote;
+  if(!remote) return local;
+  const list = l => (Array.isArray(l.sessions)&&l.sessions.length) ? l.sessions.map(x=>({...x})) : (l.clockInTime?[{in:l.clockInTime,out:l.clockOutTime||null}]:[]);
+  const newer = (remote.edAt||0)>(local.edAt||0), same = (remote.edAt||0)===(local.edAt||0);
+  const base = newer?remote:local, other = newer?local:remote;
+  const out = list(base); let changed = false;
+  list(other).forEach(o=>{
+    if(!o.in) return;
+    const m = out.find(x=>x.in===o.in);
+    if(m){ if(!m.out && o.out){ m.out=o.out; changed=true; } return; }
+    if(!same) return;                                   // removed or changed by the correction
+    const a=pm(o.in), b=o.out?pm(o.out):a;
+    if(out.some(x=>{ const c=pm(x.in), d=x.out?pm(x.out):c; return a<=d && c<=b; })) return;   // overlaps: the same visit with a different time
+    out.push(o); changed=true;
+  });
+  if(!changed) return base;
+  out.sort((x,y)=>pm(x.in)-pm(y.in));
+  const outs = out.filter(x=>x.out);
+  return {...base, sessions:out, clockInTime:out[0].in, clockOutTime:outs.length?outs[outs.length-1].out:(base.clockOutTime||null), clockedIn:out.some(x=>!x.out)};
+}
 function getSLog(sid,d){
   const k=dk(d);
   if(!staffLog[sid])staffLog[sid]={};
@@ -5462,6 +5482,7 @@ function editSessions(staffId, dateKey){
   const withOut = log.sessions.filter(x=>x.out);
   log.clockOutTime = withOut.length ? withOut[withOut.length-1].out : null;
   log.clockedIn = log.sessions.some(x=>x.in && !x.out);
+  log.edAt = Math.max(Date.now(), (log.edAt||0)+1);   // so the correction reaches every device
   markDirty();
   if(detailStaffId) openStaffDetail(detailStaffId); else renderPayroll();
   if(odConnected) syncWithOneDrive();
@@ -6330,6 +6351,11 @@ function applyOverrideTime(){
     log.clockOutTime = outVal || null;
     log.clockedIn = !!inVal && !outVal;
     log.lateInMins=0; log.earlyOutMins=0;
+    // Keep the list of visits in step, because worked hours are added up from it.
+    if(!inVal) log.sessions=[];
+    else if(Array.isArray(log.sessions) && log.sessions.length>1){ log.sessions[0].in=inVal; log.sessions[log.sessions.length-1].out=outVal||null; }
+    else log.sessions=[{in:inVal,out:outVal||null}];
+    log.edAt = Math.max(Date.now(), (log.edAt||0)+1);
     getLog(viewDate).unshift({name:s.name,type:'staff',action:'override',time:inVal||outVal||'cleared',extra:0,verified:true,note:'Manager override'});
     showFlash(`⚙ ${s.name}'s times updated`);
   }
