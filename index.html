@@ -709,7 +709,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 31Dec-b</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 1Jan-a</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -5436,6 +5436,60 @@ function sessionsString(staffId, d){
   return '';
 }
 
+// ---- Time someone forgot to sign ----
+// Adds a session to any past day, on top of what is already signed. A session that ran past
+// midnight is split at midnight, so each day keeps its own hours.
+function hhmm(t){ t=String(t||'').trim().replace('.',':'); const m=/^(\d{1,2}):(\d{2})$/.exec(t); return (m&&+m[1]<24&&+m[2]<60)?m[1].padStart(2,'0')+':'+m[2]:''; }
+function nextDay(d){ return new Date(d.getFullYear(), d.getMonth(), d.getDate()+1); }
+function putSession(staffId, d, inT, outT){
+  const log=getSLog(staffId,d);
+  if(!Array.isArray(log.sessions)||!log.sessions.length) log.sessions=log.clockInTime?[{in:log.clockInTime,out:log.clockOutTime||null}]:[];
+  log.sessions.push({in:inT,out:outT||null}); tidySessions(log);
+}
+function tidySessions(log){
+  log.sessions.sort((a,b)=>pm(a.in)-pm(b.in));
+  const withIn=log.sessions.filter(x=>x.in), withOut=log.sessions.filter(x=>x.out);
+  log.clockInTime=withIn.length?withIn[0].in:null; log.clockOutTime=withOut.length?withOut[withOut.length-1].out:null;
+  log.clockedIn=log.sessions.some(x=>x.in&&!x.out); log.edAt=Math.max(Date.now(),(log.edAt||0)+1);
+}
+function addForgottenTime(staffId){
+  const s=STAFF.find(x=>x.id===staffId); if(!s||!elevated()) return;
+  const now=new Date(), y=new Date(now.getFullYear(),now.getMonth(),now.getDate()-1);
+  const dv=prompt(s.name+': time you forgot to sign.\n\nWhich day did it START? (dd/mm/yyyy)', fmtUK(y)); if(dv===null) return;
+  const p=dv.trim().split('/').map(Number), d=new Date(p[2],p[1]-1,p[0]);
+  if(p.length!==3||isNaN(d)||p[2]<2000||d.getDate()!==p[0]||d.getMonth()!==p[1]-1){ alert('Please enter the date as dd/mm/yyyy.'); return; }
+  if(d>now){ alert('That day has not happened yet.'); return; }
+  const i=prompt('Started at (HH:MM, 24 hour, e.g. 21:00):',''); if(i===null) return; const inT=hhmm(i);
+  const o=prompt('Finished at (HH:MM). If it was after midnight, just type that time, e.g. 00:30:',''); if(o===null) return; const outT=hhmm(o);
+  if(!inT||!outT||inT===outT){ alert('Please enter both times as HH:MM, e.g. 21:00.'); return; }
+  const over=pm(outT)<pm(inT), nd=nextDay(d), parts=over?[[d,inT,'23:59']].concat(outT==='00:00'?[]:[[nd,'00:00',outT]]):[[d,inT,outT]];
+  const live=new Date(d.getFullYear(),d.getMonth(),d.getDate()+(over?1:0),Math.floor(pm(outT)/60),pm(outT)%60);
+  if(live>now){ alert('That finish time has not happened yet.'); return; }
+  for(const [day,a,b] of parts){
+    const log=getSLog(staffId,day), ses=(Array.isArray(log.sessions)&&log.sessions.length)?log.sessions:(log.clockInTime?[{in:log.clockInTime,out:log.clockOutTime}]:[]);
+    const hit=ses.find(x=>x.in&&pm(x.in)<pm(b)&&pm(x.out||x.in)>=pm(a)&&!(x.out&&pm(x.out)===pm(a)));
+    if(hit){ alert(fmtUK(day)+' already has '+hit.in+' to '+(hit.out||'still in')+', which overlaps. Use "edit times" on that day instead.'); return; }
+  }
+  const before=parts.map(([day])=>calcWorkedHours(staffId,day));
+  const mins=parts.reduce((t,[,a,b])=>t+pm(b)-pm(a),0)+(over?1:0);
+  if(!confirm('Add '+inT+' to '+outT+(over?' (into '+fmtUK(nd)+')':'')+' on '+fmtUK(d)+', '+fmtMin(mins)+'?\n\nAlready signed that day: '+fmtMin(before[0]*60)+'. This is added on top.')) return;
+  parts.forEach(([day,a,b])=>putSession(staffId,day,a,b));
+  parts.forEach(([day,a,b])=>{
+    const k=dk(day), man=getTs(staffId,day), signed=calcWorkedHours(staffId,day);
+    if(man&&man.type==='worked'&&confirm(fmtUK(day)+' also has a total typed in by hand: '+man.hours+' hours. While it is there, the signed times are ignored.\n\nSigned times now come to '+fmtMin(signed*60)+'. Use the signed times instead?')){
+      const shut=STAFF.map(x=>getTs(x.id,day)).find((e,n)=>STAFF[n].id!==staffId&&e&&e.type==='annual'&&/closed/i.test(e.note||'')), rota=scheduledHours(staffId,day);
+      if(shut&&rota) setTs(staffId,day,{type:'annual',hours:rota,note:'Setting closed'}); else clearTsByKey(staffId,k);
+    }
+    const ot=getOT(staffId,day);
+    if(ot&&ot.status==='approved'){
+      const v=prompt('Overtime for '+fmtUK(day)+' is already approved at '+ot.hours+' hours. Signed time that day is now '+round15(signed)+' hours.\n\nWhat should the approved overtime be?', String(ot.hours));
+      const n=parseFloat(v); if(v!==null&&n>0&&n!==ot.hours) setOT(staffId,day,{...ot,hours:n});
+    }
+  });
+  markDirty(); if(detailStaffId) openStaffDetail(detailStaffId); else renderPayroll();
+  if(odConnected) syncWithOneDrive();
+  showFlash('✓ '+fmtMin(mins)+' added for '+s.name);
+}
 // Edit a staff member's clock sessions for a day — change any session's in/out,
 // add a session you forgot to log, or remove one. Times as HH:MM (24h).
 function editSessions(staffId, dateKey){
@@ -5460,6 +5514,7 @@ function editSessions(staffId, dateKey){
     if(!/^\d{1,2}:\d{2}$/.test(inT.trim())){ showFlash('Time must be HH:MM'); return; }
     const outT = prompt('Clock OUT time (HH:MM, 24h) — leave blank if still in:',''); if(outT===null) return;
     if(outT.trim() && !/^\d{1,2}:\d{2}$/.test(outT.trim())){ showFlash('Time must be HH:MM'); return; }
+    if(outT.trim() && pm(outT)<pm(inT)){ alert('That finishes before it starts. For a session that ran past midnight, use "+ Add time I forgot to sign".'); return; }
     log.sessions.push({in:inT.trim(), out:outT.trim()||null});
   } else if(c.startsWith('del')){
     const n = parseInt(c.replace('del','').trim());
@@ -5473,6 +5528,7 @@ function editSessions(staffId, dateKey){
     if(!/^\d{1,2}:\d{2}$/.test(inT.trim())){ showFlash('Time must be HH:MM'); return; }
     const outT = prompt('Clock OUT time (HH:MM) — blank if still in:', cur.out||''); if(outT===null) return;
     if(outT.trim() && !/^\d{1,2}:\d{2}$/.test(outT.trim())){ showFlash('Time must be HH:MM'); return; }
+    if(outT.trim() && pm(outT)<pm(inT)){ alert('That finishes before it starts. For a session that ran past midnight, use "+ Add time I forgot to sign".'); return; }
     log.sessions[n-1] = {in:inT.trim(), out:outT.trim()||null};
   }
   // Keep the single in/out fields in step (first in, last out) for anything that reads them.
@@ -5824,6 +5880,7 @@ function openStaffDetail(staffId) {
   
   <!-- Add entry button -->
   <button onclick="openLeaveEntry('${staffId}')" style="width:100%;padding:13px;background:var(--forest);color:var(--gold-light);border:none;border-radius:11px;font-weight:700;cursor:pointer;margin-bottom:14px">＋ Record Leave / Sick / Override Day</button>
+  ${elevated()?`<button onclick="addForgottenTime('${staffId}')" style="width:100%;padding:13px;background:var(--sage);color:var(--forest-dark);border:none;border-radius:11px;font-weight:700;cursor:pointer;margin-bottom:14px">＋ Add time I forgot to sign</button>`:''}
   <button onclick="downloadLeaveSummaryPDF('${staffId}')" style="width:100%;padding:11px;background:var(--gold);color:var(--forest);border:none;border-radius:11px;font-weight:700;cursor:pointer;margin-bottom:14px">📄 Leave summary for supervision</button>
 
   ${(function(){
@@ -6093,6 +6150,10 @@ function saveLeave() {
   if (end < start) { showFlash('The "to" date is before the start date'); return; }
 
   const singleTyped = (!toVal && !isNaN(typedHours) && typedHours>0);
+  if(singleTyped && leaveSelectedType==='worked'){
+    const signed=calcWorkedHours(leaveTarget,start), was=getTs(leaveTarget,start), had=(was&&was.type==='worked')?was.hours:signed;
+    if(had>0 && !confirm(fmtUK(start)+' already has '+fmtMin(had*60)+' worked.\n\nThe '+typedHours+' hours you typed will REPLACE that, not add to it.\n\nTo add a session, press Cancel and use "+ Add time I forgot to sign". Press OK only if '+typedHours+' hours is the total for the day.')) return;
+  }
   let recorded = 0, skipped = 0;
   eachDay(start, end).forEach(d => {
     const dow = d.getDay();
@@ -7637,7 +7698,19 @@ function downloadAllStaffTimesheets(){
 const OT_MIN_MINUTES = 15; // ignore anything under this, to avoid noise from a few minutes
 
 function getOT(staffId, d){ const k=dk(d); return (overtime[staffId]&&overtime[staffId][k])?overtime[staffId][k]:null; }
-function setOT(staffId, d, val){ const k=dk(d); if(val) val={...val, at:Date.now()}; if(!overtime[staffId])overtime[staffId]={}; if(val===null) delete overtime[staffId][k]; else overtime[staffId][k]=val; markDirty(); }
+// Overtime the signed times give for one day, whatever has been decided about it.
+function otExtraNow(staffId, d){
+  const k=dk(d), all=overtime[staffId]||{}, keep=all[k]; delete all[k];
+  try{ const c=overtimeForPeriod(staffId, d, nextDay(nextDay(d))).candidates.find(x=>dk(x.date)===k); return c?Number(c.hours):0; }
+  finally{ if(keep!==undefined) all[k]=keep; }
+}
+// A "No" covers only what had been worked when it was tapped. More time signed later that day is offered again.
+function otReopened(staffId, d, rec, extra){
+  if(rec.basis!=null) return extra>=rec.basis+0.25;
+  const log=(staffLog[staffId]||{})[dk(d)]; if(!rec.at||!log||!log.clockOutTime) return false;
+  const m=pm(log.clockOutTime); return new Date(d.getFullYear(),d.getMonth(),d.getDate(),Math.floor(m/60),m%60+1).getTime()>rec.at;
+}
+function setOT(staffId, d, val){ const k=dk(d); if(val) val={...val, at:Date.now(), basis:otExtraNow(staffId,d)}; if(!overtime[staffId])overtime[staffId]={}; if(val===null) delete overtime[staffId][k]; else overtime[staffId][k]=val; markDirty(); }
 
 // Returns {candidates:[], approved:[], approvedHours} for a staff member in a period
 // Overtime approved after that month's payroll has already gone can be marked "pay next
@@ -7655,8 +7728,8 @@ function overtimeFor(staffId, from, to){
 }
 function overtimeForPeriod(staffId, from, to){
   const s = STAFF.find(x=>x.id===staffId);
-  const candidates=[], approved=[]; let approvedHours=0;
-  if(!s) return {candidates, approved, approvedHours};
+  const candidates=[], approved=[], dismissed=[]; let approvedHours=0;
+  if(!s) return {candidates, approved, dismissed, approvedHours};
   // Overtime is captured one day behind the pay window. Payroll is usually sent on the
   // morning of the 28th, so overtime worked later on the 28th is approved too late and
   // must roll to the next month. Shift the window to the 28th(prev month)–27th.
@@ -7681,11 +7754,13 @@ function overtimeForPeriod(staffId, from, to){
       else if(worked > 10.25) extra = worked - 10.25;       // weekday time above 10h 15m
       if(extra <= 0) return;
       const rec = getOT(staffId, d);
-      if(rec && rec.status==='dismissed') return;
+      const offer = round15(extra);
+      if(rec && rec.status==='dismissed' && !otReopened(staffId,d,rec,offer)){ if(offer>0) dismissed.push({date:d, hours:offer}); return; }
       if(rec && rec.status==='approved'){
         approved.push({date:d, hours:rec.hours, note:rec.note||(isWeekend?'Weekend work':closed?'Worked while closed':'Over 10h 15m'), extraMins:rec.hours*60, sched:!isWeekend});
         approvedHours += rec.hours; return;
       }
+      if(offer<=0) return;                                  // a minute or two is not overtime to decide on
       candidates.push({date:d, hours:round15(extra*60/60), extraMins:extra*60, sched:!isWeekend && !closed, closed, schedMins:615,
                        note:isWeekend?'Weekend work':closed?'Worked while closed':'Over 10h 15m', workedMins:worked*60,
                        in:sessionsString(staffId,d), out:''});
@@ -7698,7 +7773,7 @@ function overtimeForPeriod(staffId, from, to){
         approvedHours += rec.hours;
       }
     });
-    return {candidates, approved, approvedHours};
+    return {candidates, approved, dismissed, approvedHours};
   }
   if(excluded){
     // No auto-detection for excluded staff (e.g. the owner), but any overtime added
@@ -7710,7 +7785,7 @@ function overtimeForPeriod(staffId, from, to){
         approvedHours += rec.hours;
       }
     });
-    return {candidates, approved, approvedHours};
+    return {candidates, approved, dismissed, approvedHours};
   }
   eachDay(from,to).forEach(d=>{
     const k=dk(d);
@@ -7730,18 +7805,18 @@ function overtimeForPeriod(staffId, from, to){
       approvedHours += rec.hours;
       return;
     }
-    if(rec && rec.status==='dismissed') return;            // manager said no
+    if(rec && rec.status==='dismissed' && !otReopened(staffId,d,rec,round15(extraMins/60))){ if(extraMins>=OT_MIN_MINUTES) dismissed.push({date:d, hours:round15(extraMins/60)}); return; }   // manager said no
     if(extraMins >= OT_MIN_MINUTES){
       candidates.push({date:d, hours:round15(extraMins/60), extraMins, sched:!!sched,
                        workedMins, schedMins, in:log.clockInTime, out:log.clockOutTime});
     }
   });
-  return {candidates, approved, approvedHours};
+  return {candidates, approved, dismissed, approvedHours};
 }
 
 function approveOT(staffId, dateKey, hours){
-  const d = parseDInput(dateKey);
-  setOT(staffId, d, {hours: Number(hours), status:'approved', note:''});
+  const d = parseDInput(dateKey), was = getOT(staffId, d);
+  setOT(staffId, d, {hours: Number(hours), status:'approved', note:'', ...(was&&was.status==='approved'&&was.carry?{carry:true}:{})});
   renderPayroll();
   showFlash('✓ Overtime approved · '+fmtMin(hours*60));
 }
@@ -7764,6 +7839,9 @@ function carryOT(staffId, dateKey, on){
   renderPayroll();
   showFlash(on ? "✓ Moved to next month's pay" : '✓ Back in its own month');
 }
+function overtimeCandidate(staffId, d){   // overtime from signed times waiting for approval that day
+  const c=overtimeFor(staffId, d, nextDay(nextDay(d))).candidates.find(x=>dk(x.date)===dk(d)); return c?Number(c.hours):0;
+}
 function addManualOT(staffId){
   const dateVal = prompt('Overtime date (dd/mm/yyyy):', fmtUK(viewDate));
   if(!dateVal) return;
@@ -7773,9 +7851,16 @@ function addManualOT(staffId){
   if(isNaN(d)){ alert('That date did not look right.'); return; }
   const hrs = parseFloat(prompt('Overtime hours (e.g. 1.5):',''));
   if(!hrs || hrs<=0){ alert('Enter the hours as a number, e.g. 1.5'); return; }
-  setOT(staffId, d, {hours:hrs, status:'approved', note:'Added manually'});
+  const was=getOT(staffId,d); let total=hrs;
+  if(was && was.status==='approved' && was.hours>0){
+    if(confirm(fmtUK(d)+' already has '+was.hours+' hours of overtime.\n\nOK: add '+hrs+' to make '+(was.hours+hrs)+' hours.\nCancel: do not add.')) total=was.hours+hrs; else return;
+  } else {
+    const o=overtimeCandidate(staffId,d);
+    if(o>0 && confirm(fmtUK(d)+' also has '+o+' hours of overtime from signed times, not approved yet.\n\nOK: approve both, '+(o+hrs)+' hours in total.\nCancel: record only the '+hrs+' hours you typed.')) total=o+hrs;
+  }
+  setOT(staffId, d, {...(was&&was.status==='approved'?was:{}), hours:total, status:'approved', note:'Added manually'});
   renderPayroll();
-  showFlash('✓ Overtime added · '+fmtMin(hrs*60));
+  showFlash('✓ Overtime for that day is now '+fmtMin(total*60));
 }
 
 function renderOvertimeSection(){
@@ -7788,7 +7873,7 @@ function renderOvertimeSection(){
   let anyCand = 0, html = '';
   STAFF.filter(s=>!s.archived).forEach(s=>{
     const ot = overtimeFor(s.id, from, to);
-    if(!ot.candidates.length && !ot.approved.length && !ot.moved.length) return;
+    if(!ot.candidates.length && !ot.approved.length && !ot.moved.length && !ot.dismissed.length) return;
     anyCand += ot.candidates.length;
     html += `<div style="background:var(--parchment);border-radius:9px;padding:10px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -7806,9 +7891,13 @@ function renderOvertimeSection(){
         </div>
       </div>`).join('')}
       ${ot.approved.map(a=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid rgba(0,0,0,0.06)">
-        <div style="font-size:11px;color:var(--forest)">✓ ${fmtUK(a.date)} · <b>${fmtMin(a.hours*60)}</b> approved${a.note?' · '+a.note:''}</div>
+        <div style="font-size:11px;color:var(--forest)">✓ ${fmtUK(a.date)} · <b>${fmtMin(a.hours*60)}</b> approved${a.note?' · '+a.note:''}${(function(){ const rec=getOT(s.id,a.date); if(a.carriedIn||!rec||rec.basis==null) return ''; const now=otExtraNow(s.id,a.date); return now>=rec.basis+0.25&&now>a.hours?` <span onclick="approveOT('${s.id}','${dk(a.date)}',${now})" style="color:#A13A2A;text-decoration:underline;cursor:pointer">more time signed since: change to ${fmtMin(now*60)}</span>`:''; })()}</div>
         <div style="white-space:nowrap">${a.carriedIn?'':`<button onclick="carryOT('${s.id}','${dk(a.date)}',true)" style="background:none;border:none;color:var(--forest);font-size:12px;text-decoration:underline;cursor:pointer">pay next month</button>`}
         <button onclick="unapproveOT('${s.id}','${dk(a.date)}')" style="background:none;border:none;color:var(--error);font-size:12px;cursor:pointer">undo</button></div>
+      </div>`).join('')}
+      ${ot.dismissed.map(a=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid rgba(0,0,0,0.06)">
+        <div style="font-size:11px;color:var(--moss)">✕ ${fmtUK(a.date)} · ${fmtMin(a.hours*60)} not counted (you chose No)</div>
+        <button onclick="unapproveOT('${s.id}','${dk(a.date)}')" style="background:none;border:none;color:var(--forest);font-size:12px;text-decoration:underline;cursor:pointer">put back</button>
       </div>`).join('')}
       ${ot.moved.map(a=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-top:1px solid rgba(0,0,0,0.06)">
         <div style="font-size:11px;color:var(--moss)">→ ${fmtUK(a.date)} · <b>${fmtMin(a.hours*60)}</b> moved to next month's pay</div>
