@@ -709,7 +709,7 @@
     </div>
   </div>
 </div>
-<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 1Jan-a</div>
+<div class="footer-note">Little Puddings · Grounded &amp; Curious Ltd · 2026–2027 · build 1Jan-b</div>
 
 <!-- PAY WORKBOOK EXPORT PREVIEW OVERLAY -->
 <div class="overlay" id="payPreviewOv">
@@ -1298,6 +1298,8 @@ async function syncWithOneDrive() {
             const remote = remoteData.attendance[cid][dkk];
             const local = attendance[cid][dkk];
             if (!local) { attendance[cid][dkk] = remote; return; }
+            // A time corrected by hand: the latest correction wins on every device.
+            if ((remote.edAt||0) !== (local.edAt||0)) { attendance[cid][dkk] = mergeCorrectedDay(local, remote, dkk); return; }
             // Count total sessions each side has (archived sessions + the current open
             // one) so a child re-signed-in after a midday appointment (which archives
             // the morning session and opens a new one) is NOT overwritten by the older
@@ -4076,6 +4078,25 @@ function cost(m){ return blk(m)*5; }
 function fmins(m){ if(m<60)return `${m}min`;const h=Math.floor(m/60),r=m%60;return r?`${h}hr ${r}min`:`${h}hr`; }
 function graceMins(cs){ return GRACE[cs]||0; }
 
+// Two copies of a child's day with different corrections. The newest correction is kept, plus any
+// real sign in or out made on the other device AFTER it, so nobody is left showing in when they have gone.
+function attEdited(att){ att.edAt=Math.max(Date.now(),(att.edAt||0)+1,(att.liveAt||0)+1); }
+function mergeCorrectedDay(a, b, dkk){
+  const W=(a.edAt||0)>(b.edAt||0)?a:b, L=W===a?b:a, p=dkk.split('-').map(Number);
+  const after=t=>{ if(!t) return false; const m=pm(t); return new Date(p[0],p[1]-1,p[2],Math.floor(m/60),m%60).getTime()>W.edAt; };
+  const live=(L.liveAt||0)>W.edAt, last=L.signOutTime||L.signInTime;
+  if(!live && !after(last)) return W;
+  const list=attSessions(W), theirs=attSessions(L); let changed=false;
+  theirs.forEach((x,i)=>{
+    const mine=list[list.length-1], recent=live?i>=theirs.length-1:(after(x.out)||after(x.in));
+    if(mine && mine.in && !mine.out){
+      if(x.out && recent && pm(x.out)>=pm(mine.in)){ mine.out=x.out; mine.late=x.late; changed=true; }
+    } else if(recent && x.in && (!mine || pm(x.in)>=pm(mine.out))){ list.push(x); changed=true; }
+  });
+  if(!changed) return W;
+  const cur=list.pop();
+  return {...W, sessions:list, signInTime:cur.in||null, signOutTime:cur.out||null, earlyMins:cur.early||0, lateMins:cur.late||0, signedIn:!!cur.in&&!cur.out, liveAt:Math.max(W.liveAt||0,L.liveAt||0)};
+}
 function getAtt(cid,d){
   const k=dk(d);
   if(!attendance[cid])attendance[cid]={};
@@ -6402,6 +6423,7 @@ function applyOverrideTime(){
     if(outVal){ const et=effectiveTimes(c,viewDate); const outMins=pm(outVal); att.lateMins=(outMins>pm(et.ce)&&chargesApply(c,viewDate))?outMins-pm(et.ce):0; } else { att.lateMins=0; }
     att.signedIn = !!inVal && !outVal;              // in but not out = on site; both/neither = not
     if(!inVal && !outVal) att.sessions=[];          // fully cleared, drop any earlier sessions too
+    attEdited(att);
     getLog(viewDate).unshift({name:c.name,type:'child',action:'override',time:inVal||outVal||'cleared',extra:0,verified:true,note:'Manager override'});
     showFlash(`⚙ ${c.name}'s times updated`);
     if(odConnected)writeToExcel(c,viewDate,att);
@@ -6445,6 +6467,7 @@ function addAnotherSession(){
   if(!att.signInTime){ alert('Enter the first session\u2019s sign-in time in the box, then add another.'); return; }
   attStartNewSession(att);              // archive the completed session, start a fresh one
   att.signedIn=true;                    // the new session is open until you set its out time
+  attEdited(att);
   document.getElementById('overrideTimeIn').value='';
   document.getElementById('overrideTimeOut').value='';
   markDirty();
@@ -6697,6 +6720,7 @@ function hsCompleteChildSign(isIn,id){
   const grace=graceMins(times.cs),thresh=pm(times.cs)-grace;
   if(isIn){attStartNewSession(att);att.signedIn=true;att.signInTime=t;if(nowMins<thresh&&chargesApply(c,viewDate))att.earlyMins=thresh-nowMins;}
   else{att.signedIn=false;att.signOutTime=t;if(nowMins>pm(times.ce)&&chargesApply(c,viewDate))att.lateMins=nowMins-pm(times.ce);}
+  att.liveAt=Math.max(Date.now(),(att.edAt||0)+1);      // a real sign in or out, after any correction this device knows about
   const extra=isIn?att.earlyMins:att.lateMins;
   getLog(viewDate).unshift({name:c.name,type:'child',action:isIn?'in':'out',time:t,extra,verified:true});
   showFlash(`${c.emoji} ${c.name} signed ${isIn?'IN':'OUT'} at ${t}${extra>0?' · ⚠ £'+cost(extra).toFixed(2):''}`);
@@ -6834,7 +6858,7 @@ function schoolRunTick() {
         // and stays removed, whether it was marked before or after 15:25.
         const att=getAtt(c.id,now);
         if(att.signedIn && att.signInTime==='15:25'){
-          att.signedIn=false; att.signInTime=null; att.signOutTime=null; att.earlyMins=0; att.lateMins=0;
+          att.signedIn=false; att.signInTime=null; att.signOutTime=null; att.earlyMins=0; att.lateMins=0; attEdited(att);
           const log=getLog(now); const i=log.findIndex(e=>e&&e.type==='child'&&e.name===c.name&&e.time==='15:25'&&e.note&&/afternoon/i.test(e.note));
           if(i>=0) log.splice(i,1);
           if(odConnected) writeToExcel(c,now,att);
@@ -6879,7 +6903,7 @@ function toggleCollectedFromSchool(cid) {
     // earlier (before-school) session that day is kept.
     const att=getAtt(cid,viewDate);
     if(att.signInTime==='15:25'){
-      att.signedIn=false; att.signInTime=null; att.signOutTime=null; att.earlyMins=0; att.lateMins=0;
+      att.signedIn=false; att.signInTime=null; att.signOutTime=null; att.earlyMins=0; att.lateMins=0; attEdited(att);
       const log=getLog(viewDate);
       const i=log.findIndex(e=>e && e.type==='child' && e.name===c.name && e.time==='15:25' && e.note && /afternoon/i.test(e.note));
       if(i>=0) log.splice(i,1);
@@ -6906,11 +6930,12 @@ function toggleDroppedOffAtSchool(cid) {
 function clearSignIn(cid) {
   const att=getAtt(cid,viewDate);
   const c=CHILDREN.find(x=>x.id===cid);
-  att.signedIn=false; att.signInTime=null; att.signOutTime=null; att.earlyMins=0; att.lateMins=0;
+  att.signedIn=false; att.signInTime=null; att.signOutTime=null; att.earlyMins=0; att.lateMins=0; attEdited(att);
   // Remove from log
   const k=dk(viewDate);
   if(eventLog[k]) eventLog[k]=eventLog[k].filter(e=>e.name!==c.name);
   showFlash(`${c.emoji} ${c.name} — sign-in cleared`);
+  markDirty(); if(odConnected) syncWithOneDrive();
   renderSettings(); renderChildren(); updateStatusBar();
 }
 
